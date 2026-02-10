@@ -1,0 +1,11 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Title>Bonsai.ML.SpikeDetection.Torch.Design</Title>
+    <Description>A Bonsai package for visualizers related to spike detection using Bonsai.ML.Torch.</Description>
+    <PackageTags>$(PackageTags) Torch Spike Detection Ephys Design Visualizers</PackageTags>
+    <TargetFrameworks>net472;netstandard2.0</TargetFrameworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Bonsai.ML.SpikeDetection.Torch\Bonsai.ML.SpikeDetection.Torch.csproj" />
+  </ItemGroup>
+</Project>
