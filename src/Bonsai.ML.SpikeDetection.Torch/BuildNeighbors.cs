@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reactive.Linq;
 using static TorchSharp.torch;
+using TorchSharp;
 
 namespace Bonsai.ML.SpikeDetection.Torch;
 
@@ -53,7 +54,7 @@ public class BuildNeighbors
 
         if (!includeSelf)
         {
-            var selfMask = eye(neighborIndices.size(0), dtype: ScalarType.Bool);
+            var selfMask = eye(neighborIndices.size(0), dtype: ScalarType.Bool, device: distances.device);
             neighborIndices &= ~selfMask;
         }
 
@@ -64,7 +65,7 @@ public class BuildNeighbors
             {
                 indices = indices[TensorIndex.Ellipsis, TensorIndex.Slice(1)];
             }
-            var mask = zeros_like(neighborIndices);
+            var mask = zeros_like(neighborIndices, device: distances.device);
             mask.scatter_(1, indices, true);
             neighborIndices &= mask;
         }
@@ -79,7 +80,7 @@ public class BuildNeighbors
         {
             indices = indices[TensorIndex.Ellipsis, TensorIndex.Slice(1)];
         }
-        var mask = zeros_like(distances, dtype: ScalarType.Bool);
+        var mask = zeros_like(distances, dtype: ScalarType.Bool, device: distances.device);
         mask.scatter_(1, indices, true);
         return mask;
     }

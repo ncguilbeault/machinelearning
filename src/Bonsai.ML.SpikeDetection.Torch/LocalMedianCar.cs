@@ -19,6 +19,15 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 public class LocalMedianCar
 {
     private int _axis = 0;
+    private bool _initialized = false;
+    private long _nSamples;
+    private long _nChannels;
+    private long _Kmax;
+    private Tensor _indices;
+    private Tensor _mask;
+    private Tensor _k0;
+    private Tensor _k1;
+    private Tensor _isOdd;
 
     /// <summary>
     /// Gets or sets the axis along which to apply the local median CAR.
@@ -39,36 +48,56 @@ public class LocalMedianCar
 
             using var d = NewDisposeScope();
 
-            var N = x.size(0);
-            var C = x.size(1);
-            var Kmax = probeNeighbors.Indices.size(1);
+            if (!_initialized)
+            {
+                _nSamples = x.size(0);
+                _nChannels = x.size(1);
+                _Kmax = probeNeighbors.Indices.size(1);
 
-            var idx = probeNeighbors.Indices.unsqueeze(0).expand(N, C, Kmax);
-            var xExp = x.unsqueeze(-1).expand(N, C, Kmax);
-            var neigh = x.gather(dim: 1, index: idx.reshape(N, C * Kmax))
-                        .reshape(N, C, Kmax);
+                _indices = probeNeighbors.Indices.unsqueeze(0).expand(_nSamples, _nChannels, _Kmax);
+                _mask = probeNeighbors.Valid.unsqueeze(0).expand(_nSamples, _nChannels, _Kmax);
 
-            var m = probeNeighbors.Valid.unsqueeze(0).expand(N, C, Kmax);
-            var inf = tensor(double.PositiveInfinity, dtype: x.dtype, device: x.device);
-            var neighMasked = where(m, neigh, inf);
+                var count = probeNeighbors.Valid.sum(-1, type: ScalarType.Int64);
+                var countB = count.unsqueeze(0).expand(_nSamples, _nChannels);
+                var countSafe = clamp(countB, min: 1);
+
+                _k0 = ((countSafe - 1) / 2).to(ScalarType.Int64);
+                _k1 = _k0 + 1;
+
+                _isOdd = (countSafe % 2).eq(1);
+                _initialized = true;
+            }
+
+            var xExp = x.unsqueeze(-1).expand(_nSamples, _nChannels, _Kmax);
+            var neigh = x.gather(dim: 1, index: _indices.reshape(_nSamples, _nChannels * _Kmax))
+                        .reshape(_nSamples, _nChannels, _Kmax);
+
+            var neighMasked = where(_mask, neigh, double.PositiveInfinity);
 
             var sorted = sort(neighMasked, dim: -1).values;
 
-            var count = probeNeighbors.Valid.sum(-1, type: ScalarType.Int64);
-            var countB = count.unsqueeze(0).expand(N, C);
-            var countSafe = clamp(countB, min: 1);
+            var lower = sorted.gather(-1, _k0.unsqueeze(-1)).squeeze(-1);
+            var upper = sorted.gather(-1, _k1.unsqueeze(-1)).squeeze(-1);
 
-            var k0 = ((countSafe - 1) / 2).to(ScalarType.Int64);
-            var k1 = k0 + 1;
-
-            var lower = sorted.gather(-1, k0.unsqueeze(-1)).squeeze(-1);
-            var upper = sorted.gather(-1, k1.unsqueeze(-1)).squeeze(-1);
-
-            var isOdd = (countSafe % 2).eq(1);
-            var med = where(isOdd, lower, (lower + upper) / 2);
+            var med = where(_isOdd, lower, (lower + upper) / 2);
 
             var y = x - med;
+
+            _indices = _indices.MoveToOuterDisposeScope();
+            _mask = _mask.MoveToOuterDisposeScope();
+            _k0 = _k0.MoveToOuterDisposeScope();
+            _k1 = _k1.MoveToOuterDisposeScope();
+            _isOdd = _isOdd.MoveToOuterDisposeScope();
+
             return y.MoveToOuterDisposeScope();
+        }).Finally(() =>
+        {
+            _initialized = false;
+            _indices.Dispose();
+            _mask.Dispose();
+            _k0.Dispose();
+            _k1.Dispose();
+            _isOdd.Dispose();
         });
     }
 }

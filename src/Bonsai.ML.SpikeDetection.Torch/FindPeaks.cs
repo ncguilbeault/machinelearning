@@ -1,75 +1,4 @@
-﻿/*
-import torch
-import torch.nn.functional as F
-
-def find_peaks_torch(
-    x: torch.Tensor,            # [T, C]
-    min_height: float | None = None,
-    min_distance: int = 1,
-    threshold: float | None = None,  # like a simple neighbor-difference threshold
-    keep_plateaus: bool = False,
-):
-    """
-    Returns:
-      peak_mask: [T, C] bool
-      peak_indices: list[Tensor] length C, each is 1D indices for that channel
-    """
-    assert x.ndim == 2, "x must be [T, C]"
-    T, C = x.shape
-    if T < 3:
-        peak_mask = torch.zeros_like(x, dtype=torch.bool)
-        return peak_mask, [torch.empty(0, dtype=torch.long, device=x.device) for _ in range(C)]
-
-    # --- 1) local maxima candidates (strict-ish) ---
-    xm1 = x[:-2]
-    x0  = x[1:-1]
-    xp1 = x[2:]
-
-    if keep_plateaus:
-        # plateau-aware candidate: rising edge then not lower than next, and not lower than prev
-        # (this is a simplified plateau handling, not identical to SciPy’s plateau bookkeeping)
-        cand_mid = (x0 >= xm1) & (x0 >= xp1) & ((x0 > xm1) | (x0 > xp1))
-    else:
-        cand_mid = (x0 > xm1) & (x0 >= xp1)
-
-    cand = torch.zeros((T, C), dtype=torch.bool, device=x.device)
-    cand[1:-1] = cand_mid
-
-    # --- 2) height filter ---
-    if min_height is not None:
-        cand &= (x >= min_height)
-
-    # --- 3) simple threshold vs neighbors (optional) ---
-    # SciPy's 'threshold' is defined around neighbor differences; this is a common fast variant:
-    if threshold is not None:
-        # compare to immediate neighbors
-        left  = torch.empty_like(x); left[0] = -torch.inf; left[1:] = x[:-1]
-        right = torch.empty_like(x); right[-1] = -torch.inf; right[:-1] = x[1:]
-        neigh_max = torch.maximum(left, right)
-        cand &= (x - neigh_max >= threshold)
-
-    # --- 4) min_distance via max-pool NMS ---
-    # Use pooling over time, independently per channel.
-    # Prepare shape for pool1d: [N, C_in, L] -> here N=1, C_in=C, L=T
-    x_ch_first = x.transpose(0, 1).unsqueeze(0)          # [1, C, T]
-
-    k = 2 * min_distance + 1
-    # padding so output length is T
-    pooled = F.max_pool1d(x_ch_first, kernel_size=k, stride=1, padding=min_distance)  # [1, C, T]
-    pooled = pooled.squeeze(0).transpose(0, 1)           # [T, C]
-
-    # Keep only points that are equal to the local max within the window
-    # AND were local-max candidates.
-    peak_mask = cand & (x == pooled)
-
-    # Tie-handling note:
-    # If there are flat equal-height maxima within the distance window, this keeps all of them.
-    # If you want *one* per window, you can break ties by adding a tiny index-based epsilon.
-
-    peak_indices = [torch.nonzero(peak_mask[:, ch], as_tuple=False).squeeze(1) for ch in range(C)]
-    return peak_mask, peak_indices
-*/
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Reactive.Linq;
@@ -87,6 +16,7 @@ public class FindPeaks
     private double? _minHeight;
     private int _minDistance;
     private double? _threshold;
+    private int _windowSize = 1;
 
     public double? MinHeight
     {
@@ -106,6 +36,12 @@ public class FindPeaks
         set => _threshold = value;
     }
 
+    public int WindowSize
+    {
+        get => _windowSize;
+        set => _windowSize = Math.Max(1, value);
+    }
+
     public Method PeakMethod { get; set; } = Method.LocalMinima;
 
     public enum Method
@@ -118,6 +54,8 @@ public class FindPeaks
     {
         return source.Select(x =>
         {
+            using var d = NewDisposeScope();
+
             var numSamples = x.size(0);
             var numChannels = x.size(1);
 
@@ -125,15 +63,18 @@ public class FindPeaks
                 x = -x;
 
             Tensor peakMask;
-            List<Tensor> peakIndices;
+            List<Tensor> peakIndices = new();
+            List<Tensor> waveforms = new();
 
             if (numSamples < 3)
             {
-                peakMask = zeros_like(x, dtype: ScalarType.Bool);
-                peakIndices = new List<Tensor>();
+                peakMask = zeros_like(x, dtype: ScalarType.Bool).MoveToOuterDisposeScope();
                 for (int ch = 0; ch < numChannels; ch++)
-                    peakIndices.Add(empty([0], dtype: ScalarType.Int64, device: x.device));
-                return new SignalPeaks(peakMask, peakIndices);
+                {
+                    waveforms.Add(empty([0, _windowSize], dtype: x.dtype, device: x.device).MoveToOuterDisposeScope());
+                    peakIndices.Add(empty([0], dtype: ScalarType.Int64, device: x.device).MoveToOuterDisposeScope());
+                }
+                return new SignalPeaks(waveforms, peakMask, peakIndices);
             }
 
             var xm1 = x.slice(0, 0, numSamples - 2, 1);
@@ -163,15 +104,36 @@ public class FindPeaks
             var xChFirst = x.transpose(0, 1).unsqueeze(0);
             var pooled = functional.max_pool1d(xChFirst, kernel_size: 2 * _minDistance + 1, stride: 1, padding: _minDistance).squeeze(0).transpose(0, 1);
 
-            peakMask = candidates & (x == pooled);
+            peakMask = (candidates & (x == pooled)).MoveToOuterDisposeScope();
+            var countPeaks = peakMask.sum(dim: 0);
 
-            peakIndices = new List<Tensor>();
             for (int ch = 0; ch < numChannels; ch++)
             {
-                var indices = nonzero(peakMask[TensorIndex.Colon, TensorIndex.Single(ch)]).squeeze(1);
+                var indices = nonzero(peakMask[TensorIndex.Colon, TensorIndex.Single(ch)]).squeeze(1).MoveToOuterDisposeScope();
                 peakIndices.Add(indices);
+                var numPeaks = countPeaks[ch].item<long>();
+                var waveformsCh = empty([numPeaks, _windowSize], dtype: x.dtype, device: x.device);
+                for (int i = 0; i < numPeaks; i++)
+                {
+                    var idx = indices[i].item<long>();
+                    var start = Math.Max(0, idx - _windowSize / 2);
+                    var end = Math.Min(numSamples, idx + _windowSize / 2);
+                    var waveform = x[TensorIndex.Slice(start, end), TensorIndex.Single(ch)];
+                    if (waveform.size(0) < _windowSize)
+                    {
+                        var paddedWaveform = zeros([_windowSize], dtype: x.dtype, device: x.device);
+                        var startPad = (_windowSize - waveform.size(0)) / 2;
+                        paddedWaveform.index_put_(TensorIndex.Slice(startPad, startPad + waveform.size(0)), waveform);
+                        waveformsCh.index_put_(TensorIndex.Single(i), paddedWaveform);
+                    }
+                    else
+                    {
+                        waveformsCh.index_put_(TensorIndex.Single(i), waveform);
+                    }
+                }
+                waveforms.Add(waveformsCh.MoveToOuterDisposeScope());
             }
-            return new SignalPeaks(peakMask, peakIndices);
+            return new SignalPeaks(waveforms, peakMask, peakIndices);
         });
     }
 }

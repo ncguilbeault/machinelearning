@@ -1,11 +1,18 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <Title>Bonsai.ML.SpikeDetection.Torch.Design</Title>
     <Description>A Bonsai package for visualizers related to spike detection using Bonsai.ML.Torch.</Description>
     <PackageTags>$(PackageTags) Torch Spike Detection Ephys Design Visualizers</PackageTags>
-    <TargetFrameworks>net472;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net472</TargetFrameworks>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Bonsai.ML.SpikeDetection.Torch\Bonsai.ML.SpikeDetection.Torch.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Bonsai.Design" Version="2.9.0" />
+    <PackageReference Include="Hexa.Net.ImGui.Backends" Version="1.0.18" />
+    <PackageReference Include="Hexa.NET.ImPlot" Version="2.2.9" />
+    <PackageReference Include="OpenTK.GLControl" Version="3.1.0" />
   </ItemGroup>
 </Project>

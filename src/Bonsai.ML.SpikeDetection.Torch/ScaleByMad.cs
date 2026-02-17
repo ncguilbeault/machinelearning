@@ -7,9 +7,9 @@ using static TorchSharp.torch;
 namespace Bonsai.ML.SpikeDetection.Torch;
 
 [Combinator]
-[Description("Applies an approximate scaling transformation to the input tensor using a robust online estimation of the median and MAD.")]
+[Description("Applies an approximate MAD scaling transformation to the input tensor using a robust online estimation of the median and MAD.")]
 [WorkflowElementCategory(ElementCategory.Transform)]
-public class ApproximateScaling
+public class ScaleByMad
 {
     private RobustScaler _scaler;
     private bool _converged = false;
@@ -51,6 +51,13 @@ public class ApproximateScaling
             _prevMedians = _scaler.Medians.clone();
 
             return scaled;
+        }).Finally(() =>
+        {
+            _scaler?.Dispose();
+            _scaler = null;
+            _prevMedians?.Dispose();
+            _prevMedians = null;
+            _converged = false;
         });
     }
 }

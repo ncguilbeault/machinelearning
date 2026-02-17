@@ -93,10 +93,6 @@ public class RobustScaler : Module<Tensor, Tensor>
 
         var (learningRateMedian, learningRateMad) = UpdateLearningRate();
 
-        // var xb32 = xb.to_type(ScalarType.Float32);
-        // var m32 = _medians.to_type(ScalarType.Float32);
-        // var s32 = _mads.to_type(ScalarType.Float32);
-
         // A tiny fixed loop per batch (1–4) is cheap and improves accuracy
         for (int k = 0; k < _itersPerBatch; k++)
         {

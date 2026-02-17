@@ -18,7 +18,7 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 [TypeConverter(typeof(TensorOperatorConverter))]
 public class CreateProbeGeometry : IScalarTypeProvider
 {
-    private Tensor _coordinates = arange(0, 384, dtype: ScalarType.Float32);
+    private Tensor _coordinates;
 
     /// <inheritdoc/>
     public ScalarType Type { get; set; } = ScalarType.Float32;

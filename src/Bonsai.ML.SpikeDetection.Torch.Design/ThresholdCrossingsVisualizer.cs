@@ -1,0 +1,140 @@
+﻿using Bonsai.Design;
+using Bonsai.Expressions;
+using System;
+using System.Collections.Generic;
+using System.Reactive;
+using System.Reactive.Linq;
+using System.ComponentModel;
+using System.Windows.Forms;
+using System.Linq;
+using System.Linq.Expressions;
+using static TorchSharp.torch;
+
+namespace Bonsai.ML.SpikeDetection.Torch.Design;
+
+public class ThresholdCrossingsVisualizer : MashupVisualizer
+{
+    private EphysTracesVisualizer _baseVisualizer;
+
+    internal EphysTracesVisualizer BaseVisualizer => _baseVisualizer;
+
+    public override void Load(IServiceProvider provider)
+    {
+        _baseVisualizer = new EphysTracesVisualizer();
+        _baseVisualizer.Load(provider);
+
+        _baseVisualizer.Control.KeyPress += (sender, e) =>
+        {
+            if (e.KeyChar == ' ')
+            {
+                _baseVisualizer.PauseUpdate();
+                foreach (var mashupSource in MashupSources)
+                {
+                    if (mashupSource.Visualizer is SignalPeaksOverlay signalPeaksOverlay)
+                    {
+                        signalPeaksOverlay.PauseUpdate();
+                    }
+                }
+            }
+        };
+
+        var visualizerService = (IDialogTypeVisualizerService)provider.GetService(typeof(IDialogTypeVisualizerService));
+        visualizerService?.AddControl(_baseVisualizer.Control);
+
+        base.Load(provider);
+    }
+
+    /// <inheritdoc/>
+    public override void Show(object value)
+    {
+        _baseVisualizer.Show(value);
+    }
+
+    /// <inheritdoc/>
+    public void ShowBuffer(IList<Timestamped<object>> values)
+    {
+        _baseVisualizer.ShowBuffer(values);
+    }
+
+    /// <inheritdoc/>
+    public override IObservable<object> Visualize(IObservable<IObservable<object>> source, IServiceProvider provider)
+    {
+        if (provider.GetService(typeof(IDialogTypeVisualizerService)) is not Control visualizerControl)
+            return source;
+
+        if (MashupSources.Count == 0)
+        {
+            return Observable.Using(
+                () => new Timer(),
+                timer =>
+                {
+                    timer.Interval = 1000 / 60;
+                    var timerTick = Observable.FromEventPattern<EventHandler, EventArgs>(
+                        handler => timer.Tick += handler,
+                        handler => timer.Tick -= handler);
+                    timer.Start();
+                    var mergedSource = source.SelectMany(xs => xs.ObserveOn(visualizerControl).Do(
+                        _ => { },
+                        () => visualizerControl.BeginInvoke(SequenceCompleted)));
+                    return mergedSource
+                        .Timestamp(HighResolutionScheduler.Default)
+                        .Buffer(() => timerTick)
+                        .Do(ShowBuffer)
+                        .Finally(timer.Stop);
+                }
+            );
+        }
+        else
+        {
+            return Observable.Using(
+                () => new Timer(),
+                timer =>
+                {
+                    timer.Interval = 1000 / 60;
+                    var timerTick = Observable.FromEventPattern<EventHandler, EventArgs>(
+                        handler => timer.Tick += handler,
+                        handler => timer.Tick -= handler);
+                    timer.Start();
+
+                    var mainSource = source.SelectMany(xs =>
+                        xs.Select<object, (Action<object>, object)>(value => (_baseVisualizer.Show, value)).Do(_ => { },
+                            () => visualizerControl.BeginInvoke(SequenceCompleted)));
+
+                    var mashupSource = Observable.Merge(MashupSources.Select(mashupSource =>
+                    {
+                        var visualizer = mashupSource.Visualizer;
+                        var visualizerSource = mashupSource.Source.Output;
+                        return visualizerSource.SelectMany(xs => xs.Select<object, (Action<object>, object)>(value => (visualizer.Show, value)));
+                    }));
+
+                    return mainSource.Zip(
+                            mashupSource,
+                            (mainValue, mashupValue) => (mainValue, mashupValue))
+                        .ObserveOn(visualizerControl)
+                        .Timestamp(HighResolutionScheduler.Default)
+                        .Buffer(() => timerTick)
+                        .Do(buffer =>
+                        {
+                            var list = (IList<Timestamped<((Action<object>, object), (Action<object>, object))>>)buffer;
+                            if (list.Count == 0)
+                                return;
+                            var timestamp = list[list.Count - 1].Timestamp;
+                            var (mainShow, mainValue) = list[list.Count - 1].Value.Item1;
+                            mainShow(mainValue);
+                            var (mashupShow, mashupValue) = list[list.Count - 1].Value.Item2;
+                            object value = Tuple.Create(mainValue, mashupValue);
+                            mashupShow(value);
+                        })
+                        .Select(buffer => buffer.Select(x => x.Value.mainValue.Item2).LastOrDefault())
+                        .Finally(timer.Stop);
+                }
+            );
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void Unload()
+    {
+        _baseVisualizer.Unload();
+    }
+}
