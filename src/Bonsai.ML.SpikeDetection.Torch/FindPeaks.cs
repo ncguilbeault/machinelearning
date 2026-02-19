@@ -52,29 +52,32 @@ public class FindPeaks
 
     public IObservable<SignalPeaks> Process(IObservable<Tensor> source)
     {
-        return source.Select(x =>
+        return source.Select(value =>
         {
             using var d = NewDisposeScope();
 
-            var numSamples = x.size(0);
-            var numChannels = x.size(1);
+            var numSamples = value.size(0);
+            var numChannels = (int)value.size(1);
+            var windowSize = _windowSize;
+            var minHeight = _minHeight;
+            var minDistance = _minDistance;
+            var threshold = _threshold;
 
-            if (PeakMethod == Method.LocalMinima)
-                x = -x;
+            var x = PeakMethod == Method.LocalMaxima ? value : -value;
 
-            Tensor peakMask;
+            Tensor events = zeros_like(x, dtype: ScalarType.Int8);
             List<Tensor> peakIndices = new();
             List<Tensor> waveforms = new();
 
             if (numSamples < 3)
             {
-                peakMask = zeros_like(x, dtype: ScalarType.Bool).MoveToOuterDisposeScope();
+                events = events.MoveToOuterDisposeScope();
                 for (int ch = 0; ch < numChannels; ch++)
                 {
-                    waveforms.Add(empty([0, _windowSize], dtype: x.dtype, device: x.device).MoveToOuterDisposeScope());
+                    waveforms.Add(empty([0, windowSize], dtype: x.dtype, device: x.device).MoveToOuterDisposeScope());
                     peakIndices.Add(empty([0], dtype: ScalarType.Int64, device: x.device).MoveToOuterDisposeScope());
                 }
-                return new SignalPeaks(waveforms, peakMask, peakIndices);
+                return new SignalPeaks(windowSize, numChannels, events, waveforms, peakIndices);
             }
 
             var xm1 = x.slice(0, 0, numSamples - 2, 1);
@@ -84,10 +87,10 @@ public class FindPeaks
             var candidates = zeros_like(x, dtype: ScalarType.Bool);
             candidates[TensorIndex.Slice(1, -1)] = (x0 > xm1) & (x0 >= xp1);
 
-            if (_minHeight.HasValue)
-                candidates &= x >= _minHeight.Value;
+            if (minHeight.HasValue)
+                candidates &= x >= minHeight.Value;
 
-            if (_threshold.HasValue)
+            if (threshold.HasValue)
             {
                 var left = empty_like(x);
                 left[0] = float.NegativeInfinity;
@@ -98,42 +101,46 @@ public class FindPeaks
                 right[TensorIndex.Slice(null, -1)] = x.slice(0, 1, numSamples, 1);
 
                 var neighMax = maximum(left, right);
-                candidates &= x - neighMax >= _threshold.Value;
+                candidates &= x - neighMax >= threshold.Value;
             }
 
             var xChFirst = x.transpose(0, 1).unsqueeze(0);
-            var pooled = functional.max_pool1d(xChFirst, kernel_size: 2 * _minDistance + 1, stride: 1, padding: _minDistance).squeeze(0).transpose(0, 1);
+            var pooled = functional.max_pool1d(xChFirst, kernel_size: 2 * minDistance + 1, stride: 1, padding: minDistance).squeeze(0).transpose(0, 1);
 
-            peakMask = (candidates & (x == pooled)).MoveToOuterDisposeScope();
-            var countPeaks = peakMask.sum(dim: 0);
+            events.set_(candidates & (x == pooled));
+            var countPeaks = events.sum(dim: 0);
 
             for (int ch = 0; ch < numChannels; ch++)
             {
-                var indices = nonzero(peakMask[TensorIndex.Colon, TensorIndex.Single(ch)]).squeeze(1).MoveToOuterDisposeScope();
-                peakIndices.Add(indices);
+                var indices = nonzero(events[TensorIndex.Colon, ch]).squeeze(1);
+                peakIndices.Add(indices.MoveToOuterDisposeScope());
                 var numPeaks = countPeaks[ch].item<long>();
-                var waveformsCh = empty([numPeaks, _windowSize], dtype: x.dtype, device: x.device);
+                var waveformsCh = empty([numPeaks, windowSize], dtype: x.dtype, device: x.device);
                 for (int i = 0; i < numPeaks; i++)
                 {
                     var idx = indices[i].item<long>();
-                    var start = Math.Max(0, idx - _windowSize / 2);
-                    var end = Math.Min(numSamples, idx + _windowSize / 2);
-                    var waveform = x[TensorIndex.Slice(start, end), TensorIndex.Single(ch)];
-                    if (waveform.size(0) < _windowSize)
+                    var start = Math.Max(0, idx - windowSize / 2);
+                    var end = Math.Min(numSamples, idx + windowSize / 2);
+                    var waveform = value[TensorIndex.Slice(start, end), ch];
+                    var waveformSize = end - start;
+                    if (waveformSize < windowSize)
                     {
-                        var paddedWaveform = zeros([_windowSize], dtype: x.dtype, device: x.device);
-                        var startPad = (_windowSize - waveform.size(0)) / 2;
-                        paddedWaveform.index_put_(TensorIndex.Slice(startPad, startPad + waveform.size(0)), waveform);
-                        waveformsCh.index_put_(TensorIndex.Single(i), paddedWaveform);
+                        var paddedWaveform = zeros([windowSize], dtype: x.dtype, device: x.device);
+                        if (start == 0)
+                            paddedWaveform.index_put_(waveform, TensorIndex.Slice(windowSize - end, windowSize));
+                        else
+                            paddedWaveform.index_put_(waveform, TensorIndex.Slice(0, waveformSize));
+                        waveformsCh.index_put_(paddedWaveform, i);
                     }
                     else
                     {
-                        waveformsCh.index_put_(TensorIndex.Single(i), waveform);
+                        waveformsCh.index_put_(waveform, i);
                     }
                 }
                 waveforms.Add(waveformsCh.MoveToOuterDisposeScope());
             }
-            return new SignalPeaks(waveforms, peakMask, peakIndices);
+            events = events.MoveToOuterDisposeScope();
+            return new SignalPeaks(windowSize, numChannels, events, waveforms, peakIndices);
         });
     }
 }
