@@ -136,5 +136,6 @@ public class ThresholdCrossingsVisualizer : MashupVisualizer
     public override void Unload()
     {
         _baseVisualizer.Unload();
+        base.Unload();
     }
 }

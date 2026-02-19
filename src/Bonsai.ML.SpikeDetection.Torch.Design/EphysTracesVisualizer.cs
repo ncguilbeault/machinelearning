@@ -143,6 +143,10 @@ public class EphysTracesVisualizer : BufferedVisualizer
     {
         _data?.Dispose();
         _data = null;
+        PlotDataExtensions = null;
+        _control.Dispose();
+        _control = null;
+        _pause = false;
     }
 
     [DllImport("LibTorchSharp")]

@@ -13,6 +13,7 @@
     <PackageReference Include="Bonsai.Design" Version="2.9.0" />
     <PackageReference Include="Hexa.Net.ImGui.Backends" Version="1.0.18" />
     <PackageReference Include="Hexa.NET.ImPlot" Version="2.2.9" />
+    <PackageReference Include="Hexa.NET.Utilities" Version="2.2.8" />
     <PackageReference Include="OpenTK.GLControl" Version="3.1.0" />
   </ItemGroup>
 </Project>

@@ -103,6 +103,9 @@ public class SignalPeaksOverlay : DialogTypeVisualizer
     /// <inheritdoc/>
     public override void Unload()
     {
+        _xPos?.Clear();
+        _yPos?.Clear();
+        _pause = false;
     }
 
     [DllImport("LibTorchSharp")]
