@@ -8,26 +8,21 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 /// <summary>
 /// Represents the geometry of a probe which including the coordinates of each recording site.
 /// </summary>
-public readonly struct ProbeGeometry
+public readonly struct ProbeGeometry(Tensor coordinates)
 {
-    public ProbeGeometry(Tensor coordinates)
-    {
-        Coordinates = coordinates;
-        Distances = cdist(coordinates, coordinates);
-    }
     /// <summary>
     /// Gets the coordinates of each recording site in the probe geometry.
     /// </summary>
-    public readonly Tensor Coordinates { get; }
+    public readonly Tensor Coordinates => coordinates;
 
     /// <summary>
-    /// Gets the pairwise distances between recording sites in the probe geometry.
+    /// Gets the number of recording sites (channels) in the probe geometry, which is determined by the first dimension of the coordinates tensor.
     /// </summary>
-    public readonly Tensor Distances { get; }
+    public int NumChannels => (int)coordinates.size(0);
 
     /// <inheritdoc/>
     public override string ToString()
     {
-        return $"ProbeGeometry(Coordinates: {Coordinates.ToString(csharp)}, Distances: {Distances.ToString(csharp)})";
+        return $"ProbeGeometry(Coordinates: {Coordinates.ToString(csharp)})";
     }
 }

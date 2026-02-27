@@ -49,7 +49,8 @@ public class BuildNeighbors
 
     private static Tensor GetNeighborMask(ProbeGeometry probeGeometry, double radius, int? maxNeighbors = null, bool includeSelf = false)
     {
-        var distances = probeGeometry.Distances;
+        var coords = probeGeometry.Coordinates;
+        var distances = cdist(coords, coords);
         var neighborIndices = distances <= radius;
 
         if (!includeSelf)
@@ -74,7 +75,8 @@ public class BuildNeighbors
 
     private static Tensor GetNeighborMask(ProbeGeometry probeGeometry, int k, bool includeSelf = false)
     {
-        var distances = probeGeometry.Distances;
+        var coords = probeGeometry.Coordinates;
+        var distances = cdist(coords, coords);
         var (_, indices) = topk(distances, k + (includeSelf ? 1 : 0), dim: 1, largest: false);
         if (!includeSelf)
         {
@@ -100,6 +102,7 @@ public class BuildNeighbors
             var emptyIdx = empty([C, 0], dtype: ScalarType.Int64, device: device);
             var emptyValid = empty([C, 0], dtype: ScalarType.Bool, device: device);
             return new ProbeNeighbors(
+                (int)C,
                 emptyIdx.MoveToOuterDisposeScope(),
                 emptyValid.MoveToOuterDisposeScope()
             );
@@ -116,6 +119,7 @@ public class BuildNeighbors
         neighborsIdx = where(neighborsValid, neighborsIdx, zeros_like(neighborsIdx));
 
         return new ProbeNeighbors(
+            (int)C,
             neighborsIdx.MoveToOuterDisposeScope(),
             neighborsValid.MoveToOuterDisposeScope()
         );
