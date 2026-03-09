@@ -32,6 +32,8 @@ public class AugmentProbeGeometry
     {
         return source.Select(coordinates =>
         {
+            using var _ = NewDisposeScope();
+
             var numChannels = coordinates.size(0);
             var device = coordinates.device;
 
@@ -48,7 +50,9 @@ public class AugmentProbeGeometry
             var augmentedCoordinates = vstack([coordinates, shifted.view(-1, coordinates.size(1))]);
             var validChannels = zeros(augmentedCoordinates.size(0), dtype: ScalarType.Bool, device: device);
             validChannels[arange(numChannels)] = true;
-            return Tuple.Create(augmentedCoordinates, validChannels);
+            return Tuple.Create(
+                augmentedCoordinates.MoveToOuterDisposeScope(), 
+                validChannels.MoveToOuterDisposeScope());
         });
     }
 }

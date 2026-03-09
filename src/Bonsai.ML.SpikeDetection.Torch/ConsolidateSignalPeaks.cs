@@ -38,30 +38,41 @@ public class ConsolidateSignalPeaks
     /// </summary>
     /// <param name="source"></param>
     /// <returns></returns>
-    public IObservable<SignalPeaks> Process(IObservable<Tuple<SignalPeaks, ProbeNeighbors>> source)
+    public IObservable<SignalPeaks> Process(IObservable<Tuple<SignalPeaks, List<Tensor>>> source)
     {
         return source.Select(tuple =>
         {
             var peaks = tuple.Item1;
             var neighbors = tuple.Item2;
+            var chosenPeaks = Consolidate(peaks, Frequency, neighbors, TimeWindow, MinimumChannels);
+            return BuildSubsetSignalPeaks(peaks, chosenPeaks, neighbors, neighbors.Select(n => ones_like(n, dtype: ScalarType.Bool)).ToList());
+        });
+    }
 
-            return Consolidate(peaks, Frequency, neighbors, TimeWindow, MinimumChannels);
+    public IObservable<SignalPeaks> Process(IObservable<Tuple<SignalPeaks, Tuple<List<Tensor>, List<Tensor>>>> source)
+    {
+        return source.Select(tuple =>
+        {
+            var peaks = tuple.Item1;
+            var neighbors = tuple.Item2.Item1;
+            var neighborsValid = tuple.Item2.Item2;
+            var chosenPeaks = Consolidate(peaks, Frequency, neighbors, TimeWindow, MinimumChannels);
+            return BuildSubsetSignalPeaks(peaks, chosenPeaks, neighbors, neighborsValid);
         });
     }
 
     private record struct PeakKey(int Sample, int Channel);
     private record struct PeakRef(int Sample, int Channel, int RowIndex, double Value);
 
-    private static SignalPeaks Consolidate(
+    private static List<PeakRef> Consolidate(
         SignalPeaks peaks,
         double fs,
-        ProbeNeighbors probeNeighbors,
+        List<Tensor> neighbors,
         double temporalWindowSeconds,
         int? minChannels = null)
     {
         var byCh = new Dictionary<int, List<PeakRef>>(peaks.NumChannels);
         var peakId = new Dictionary<PeakKey, PeakRef>();
-        var neighbors = probeNeighbors.ToArrays();
 
         for (int ch = 0; ch < peaks.NumChannels; ch++)
         {
@@ -114,7 +125,7 @@ public class ConsolidateSignalPeaks
 
                     cluster.Add(pr);
 
-                    var candidateChannels = neighbors[pr.Channel];
+                    var candidateChannels = neighbors[pr.Channel].to(ScalarType.Int32).data<int>().ToArray();
 
                     foreach (int c2 in candidateChannels)
                     {
@@ -155,7 +166,7 @@ public class ConsolidateSignalPeaks
             }
         }
 
-        return BuildSubsetSignalPeaks(peaks, chosen, neighbors);
+        return chosen;
     }
 
     private static int LowerBoundBySample(List<PeakRef> list, int target)
@@ -170,7 +181,7 @@ public class ConsolidateSignalPeaks
         return lo;
     }
 
-    private static SignalPeaks BuildSubsetSignalPeaks(SignalPeaks original, List<PeakRef> chosen, int[][] neighbors)
+    private static SignalPeaks BuildSubsetSignalPeaks(SignalPeaks original, List<PeakRef> chosen, List<Tensor> neighborChannels, List<Tensor> neighborsValid)
     {
         var chosenByCh = new List<List<int>>(original.NumChannels);
         for (int ch = 0; ch < original.NumChannels; ch++)
@@ -191,7 +202,7 @@ public class ConsolidateSignalPeaks
             {
                 var emptyIdx = empty([0], dtype: original.Indices[ch].dtype, device: original.Indices[ch].device);
                 var emptyWf = empty(
-                    [0, neighbors[ch].Length, original.Waveforms[ch].size(2)],
+                    [0, neighborChannels[ch].size(0), original.Waveforms[ch].size(2)],
                     dtype: original.Waveforms[ch].dtype,
                     device: original.Waveforms[ch].device);
 
@@ -200,12 +211,25 @@ public class ConsolidateSignalPeaks
                 continue;
             }
 
-            var idx = tensor(rows.Select(r => (long)r).ToArray(),
-                                   dtype: ScalarType.Int64,
-                                   device: original.Indices[ch].device);
+            var idx = tensor(rows, dtype: ScalarType.Int64, device: original.Indices[ch].device);
 
             var subIdx = original.Indices[ch].index_select(0, idx);
-            var subWf = original.Waveforms[ch].index_select(0, idx).index_select(1, tensor(neighbors[ch], dtype: ScalarType.Int64, device: original.Waveforms[ch].device));
+
+            var subWf = zeros([idx.size(0), neighborChannels[ch].size(0), original.Waveforms[ch].size(2)],
+                dtype: original.Waveforms[ch].dtype, device: original.Waveforms[ch].device);
+
+            for (var i = 0; i < idx.size(0); i++)
+            {
+                for (var j = 0; j < neighborChannels[ch].size(0); j++)
+                {
+                    if (neighborsValid[ch][j].item<bool>())
+                    {
+                        var neighborCh = neighborChannels[ch][j].item<int>();
+                        var neighborWaveform = original.Waveforms[neighborCh].index_select(0, idx);
+                        subWf[i, j] = neighborWaveform[i];
+                    }
+                }
+            }
 
             newIndices.Add(subIdx);
             newWaveforms.Add(subWf);

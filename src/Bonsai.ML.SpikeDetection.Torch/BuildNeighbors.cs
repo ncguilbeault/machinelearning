@@ -35,118 +35,68 @@ public class BuildNeighbors
     [Description("Indicates whether to include the recording site itself as a neighbor.")]
     public bool IncludeSelf { get; set; } = false;
 
-    private static ProbeNeighbors GetNeighborsIdx(ProbeGeometry probeGeometry, double radius, int? maxNeighbors = null, bool includeSelf = false)
-    {
-        var mask = GetNeighborMask(probeGeometry, radius, maxNeighbors, includeSelf);
-        return BuildProbeNeighbors(mask);
-    }
-
-    private static ProbeNeighbors GetNeighborsIdx(ProbeGeometry probeGeometry, int k, bool includeSelf = false)
-    {
-        var mask = GetNeighborMask(probeGeometry, k, includeSelf);
-        return BuildProbeNeighbors(mask);
-    }
-
-    private static Tensor GetNeighborMask(ProbeGeometry probeGeometry, double radius, int? maxNeighbors = null, bool includeSelf = false)
-    {
-        var coords = probeGeometry.Coordinates;
-        var distances = cdist(coords, coords);
-        var neighborIndices = distances <= radius;
-
-        if (!includeSelf)
-        {
-            var selfMask = eye(neighborIndices.size(0), dtype: ScalarType.Bool, device: distances.device);
-            neighborIndices &= ~selfMask;
-        }
-
-        if (maxNeighbors.HasValue)
-        {
-            var (_, indices) = topk(distances, maxNeighbors.Value + (includeSelf ? 0 : 1), dim: 1, largest: false);
-            if (!includeSelf)
-            {
-                indices = indices[TensorIndex.Ellipsis, TensorIndex.Slice(1)];
-            }
-            var mask = zeros_like(neighborIndices, device: distances.device);
-            mask.scatter_(1, indices, true);
-            neighborIndices &= mask;
-        }
-        return neighborIndices;
-    }
-
-    private static Tensor GetNeighborMask(ProbeGeometry probeGeometry, int k, bool includeSelf = false)
-    {
-        var coords = probeGeometry.Coordinates;
-        var distances = cdist(coords, coords);
-        var (_, indices) = topk(distances, k + (includeSelf ? 1 : 0), dim: 1, largest: false);
-        if (!includeSelf)
-        {
-            indices = indices[TensorIndex.Ellipsis, TensorIndex.Slice(1)];
-        }
-        var mask = zeros_like(distances, dtype: ScalarType.Bool, device: distances.device);
-        mask.scatter_(1, indices, true);
-        return mask;
-    }
-
-    private static ProbeNeighbors BuildProbeNeighbors(Tensor neighborMask)
-    {
-        using var d = NewDisposeScope();
-
-        var C = neighborMask.size(0);
-        var device = neighborMask.device;
-
-        var counts = neighborMask.sum(dim: 1, type: ScalarType.Int64);
-        var kmax = counts.max().item<long>();
-
-        if (kmax == 0)
-        {
-            var emptyIdx = empty([C, 0], dtype: ScalarType.Int64, device: device);
-            var emptyValid = empty([C, 0], dtype: ScalarType.Bool, device: device);
-            return new ProbeNeighbors(
-                (int)C,
-                emptyIdx.MoveToOuterDisposeScope(),
-                emptyValid.MoveToOuterDisposeScope()
-            );
-        }
-
-        var colIdx = arange(C, dtype: ScalarType.Int64, device: device).unsqueeze(0).expand(C, C);
-        var sentinel = full_like(colIdx, C, dtype: ScalarType.Int64);
-
-        var maskedIdx = where(neighborMask, colIdx, sentinel);
-        var sortedIdx = sort(maskedIdx, dim: 1).values;
-
-        var neighborsIdx = sortedIdx[TensorIndex.Ellipsis, TensorIndex.Slice(0, kmax)];
-        var neighborsValid = neighborsIdx < C;
-        neighborsIdx = where(neighborsValid, neighborsIdx, zeros_like(neighborsIdx));
-
-        return new ProbeNeighbors(
-            (int)C,
-            neighborsIdx.MoveToOuterDisposeScope(),
-            neighborsValid.MoveToOuterDisposeScope()
-        );
-    }
-
     /// <summary>
     /// Constructs spatial neighbor relationships between recording sites based on the probe geometry.
     /// </summary>
     /// <param name="source"></param>
     /// <returns></returns>
     /// <exception cref="InvalidOperationException"></exception>
-    public IObservable<ProbeNeighbors> Process(IObservable<ProbeGeometry> source)
+    public IObservable<List<Tensor>> Process(IObservable<Tensor> source)
     {
-        return source.Select(geometry =>
+        return source.Select(coordinates =>
         {
-            if (Radius.HasValue)
+            using var _ = NewDisposeScope();
+
+            var radius = Radius;
+            var includeSelf = IncludeSelf;
+            var numNeighbors = NumNeighbors;
+            var device = coordinates.device;
+            var numCoordinates = coordinates.size(0);
+
+            var distances = cdist(coordinates, coordinates);
+            if (!includeSelf)
             {
-                return GetNeighborsIdx(geometry, Radius.Value, NumNeighbors, IncludeSelf);
+                var selfMask = eye(numCoordinates, device: device, dtype: ScalarType.Bool);
+                distances = distances[~selfMask];
+                numCoordinates -= 1;
             }
-            else if (NumNeighbors.HasValue)
+
+            Tensor withinRadius = ones_like(distances, dtype: ScalarType.Bool, device: device);
+            if (radius.HasValue)
             {
-                return GetNeighborsIdx(geometry, NumNeighbors.Value, IncludeSelf);
+                withinRadius = distances <= radius;
             }
-            else
+
+            if (numNeighbors.HasValue)
             {
-                throw new InvalidOperationException("Either Radius or NumNeighbors must be specified.");
+                var (_, indices) = topk(distances, numNeighbors.Value, dim: 1, largest: false);
+                var mask = zeros_like(withinRadius, device: device);
+                mask.scatter_(1, indices, true);
+                withinRadius &= mask;
             }
+
+            var channelsWithinRadius = withinRadius.sum(dim: 1, type: ScalarType.Int64);
+            var totalCount = channelsWithinRadius.max().item<long>();
+
+            if (totalCount == 0)
+            {
+                return new List<Tensor>(0);
+            }
+
+            var neighbors = new List<Tensor>();
+            for (int i = 0; i < numCoordinates; i++)
+            {
+                if (channelsWithinRadius[i].item<long>() == 0)
+                {
+                    neighbors.Add(empty([], device: device));
+                    continue;
+                }
+                var neighborIndices = where(withinRadius[i])[0];
+                var neighborIndicesSorted = neighborIndices[argsort(distances[i][neighborIndices])];
+                neighbors.Add(neighborIndicesSorted);
+            }
+
+            return neighbors;
         });
     }
 }
