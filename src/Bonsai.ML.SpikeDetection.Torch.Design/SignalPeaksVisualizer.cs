@@ -173,7 +173,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
                 .cpu()
                 .contiguous();
 
-            waveforms /= waveforms.abs().max(dim: 1, keepdim: true).values + 1e-10;
+            waveforms /= waveforms.abs().max() + 1e-10;
 
             var numWaveforms = (int)waveforms.size(0);
 
@@ -182,7 +182,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
 
             if (numWaveforms > _nWaveforms)
             {
-                var waveformsToAdd = waveforms[TensorIndex.Slice(numWaveforms - _nWaveforms, numWaveforms)];
+                var waveformsToAdd = waveforms[TensorIndex.Slice(numWaveforms - _nWaveforms, numWaveforms), i];
                 var waveformIndices = arange(_nWaveforms);
                 _waveforms[i].index_copy_(0, waveformIndices, waveformsToAdd);
                 currentHead = 0;
@@ -191,12 +191,12 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
             else if (currentHead + numWaveforms > _nWaveforms)
             {
                 var numToEnd = _nWaveforms - currentHead;
-                var waveformsToAddToEnd = waveforms[TensorIndex.Slice(0, numToEnd)];
+                var waveformsToAddToEnd = waveforms[TensorIndex.Slice(0, numToEnd), i];
                 var waveformIndicesToEnd = arange(currentHead, _nWaveforms);
                 _waveforms[i].index_copy_(0, waveformIndicesToEnd, waveformsToAddToEnd);
 
                 currentHead = numWaveforms - numToEnd;
-                var waveformsToAddToStart = waveforms[TensorIndex.Slice(numToEnd)];
+                var waveformsToAddToStart = waveforms[TensorIndex.Slice(numToEnd), i];
                 var waveformIndicesToStart = arange(0, currentHead);
                 _waveforms[i].index_copy_(0, waveformIndicesToStart, waveformsToAddToStart);
                 validWaveforms = _nWaveforms;
@@ -204,7 +204,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
             else
             {
                 var waveformIndices = arange(currentHead, currentHead + numWaveforms);
-                _waveforms[i].index_copy_(0, waveformIndices, waveforms);
+                _waveforms[i].index_copy_(0, waveformIndices, waveforms[TensorIndex.Colon, i]);
                 currentHead += numWaveforms;
                 validWaveforms = Math.Max(validWaveforms, currentHead);
             }

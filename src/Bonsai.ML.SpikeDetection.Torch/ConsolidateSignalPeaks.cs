@@ -68,7 +68,7 @@ public class ConsolidateSignalPeaks
             var idxTensor = peaks.Indices[ch];
             var wfTensor = peaks.Waveforms[ch];
 
-            int n = checked((int)idxTensor.size(0));
+            int n = (int)idxTensor.size(0);
             var list = new List<PeakRef>(n);
 
             for (int row = 0; row < n; row++)
@@ -114,10 +114,7 @@ public class ConsolidateSignalPeaks
 
                     cluster.Add(pr);
 
-                    IEnumerable<int> candidateChannels = new[] { pr.Channel };
-                    var nb = neighbors[pr.Channel];
-                    if (nb != null && nb.Length > 0)
-                        candidateChannels = candidateChannels.Concat(nb);
+                    var candidateChannels = neighbors[pr.Channel];
 
                     foreach (int c2 in candidateChannels)
                     {
@@ -158,7 +155,7 @@ public class ConsolidateSignalPeaks
             }
         }
 
-        return BuildSubsetSignalPeaks(peaks, chosen);
+        return BuildSubsetSignalPeaks(peaks, chosen, neighbors);
     }
 
     private static int LowerBoundBySample(List<PeakRef> list, int target)
@@ -173,7 +170,7 @@ public class ConsolidateSignalPeaks
         return lo;
     }
 
-    private static SignalPeaks BuildSubsetSignalPeaks(SignalPeaks original, List<PeakRef> chosen)
+    private static SignalPeaks BuildSubsetSignalPeaks(SignalPeaks original, List<PeakRef> chosen, int[][] neighbors)
     {
         var chosenByCh = new List<List<int>>(original.NumChannels);
         for (int ch = 0; ch < original.NumChannels; ch++)
@@ -194,7 +191,7 @@ public class ConsolidateSignalPeaks
             {
                 var emptyIdx = empty([0], dtype: original.Indices[ch].dtype, device: original.Indices[ch].device);
                 var emptyWf = empty(
-                    [0, original.Waveforms[ch].size(1)],
+                    [0, neighbors[ch].Length, original.Waveforms[ch].size(2)],
                     dtype: original.Waveforms[ch].dtype,
                     device: original.Waveforms[ch].device);
 
@@ -208,7 +205,7 @@ public class ConsolidateSignalPeaks
                                    device: original.Indices[ch].device);
 
             var subIdx = original.Indices[ch].index_select(0, idx);
-            var subWf = original.Waveforms[ch].index_select(0, idx);
+            var subWf = original.Waveforms[ch].index_select(0, idx).index_select(1, tensor(neighbors[ch], dtype: ScalarType.Int64, device: original.Waveforms[ch].device));
 
             newIndices.Add(subIdx);
             newWaveforms.Add(subWf);

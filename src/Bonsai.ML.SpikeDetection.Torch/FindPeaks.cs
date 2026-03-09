@@ -74,7 +74,7 @@ public class FindPeaks
                 events = events.MoveToOuterDisposeScope();
                 for (int ch = 0; ch < numChannels; ch++)
                 {
-                    waveforms.Add(empty([0, windowSize], dtype: x.dtype, device: x.device).MoveToOuterDisposeScope());
+                    waveforms.Add(empty([0, numChannels, windowSize], dtype: x.dtype, device: x.device).MoveToOuterDisposeScope());
                     peakIndices.Add(empty([0], dtype: ScalarType.Int64, device: x.device).MoveToOuterDisposeScope());
                 }
                 return new SignalPeaks(windowSize, numChannels, events, waveforms, peakIndices);
@@ -115,21 +115,21 @@ public class FindPeaks
                 var indices = nonzero(events[TensorIndex.Colon, ch]).squeeze(1);
                 peakIndices.Add(indices.MoveToOuterDisposeScope());
                 var numPeaks = countPeaks[ch].item<long>();
-                var waveformsCh = empty([numPeaks, windowSize], dtype: x.dtype, device: x.device);
+                var waveformsCh = empty([numPeaks, numChannels, windowSize], dtype: x.dtype, device: x.device);
                 for (int i = 0; i < numPeaks; i++)
                 {
                     var idx = indices[i].item<long>();
                     var start = Math.Max(0, idx - windowSize / 2);
                     var end = Math.Min(numSamples, idx + windowSize / 2);
-                    var waveform = value[TensorIndex.Slice(start, end), ch];
+                    var waveform = value[TensorIndex.Slice(start, end)];
                     var waveformSize = end - start;
                     if (waveformSize < windowSize)
                     {
-                        var paddedWaveform = zeros([windowSize], dtype: x.dtype, device: x.device);
+                        var paddedWaveform = zeros([numChannels, windowSize], dtype: x.dtype, device: x.device);
                         if (start == 0)
-                            paddedWaveform.index_put_(waveform, TensorIndex.Slice(windowSize - end, windowSize));
+                            paddedWaveform.index_put_(waveform, TensorIndex.Colon, TensorIndex.Slice(windowSize - end, windowSize));
                         else
-                            paddedWaveform.index_put_(waveform, TensorIndex.Slice(0, waveformSize));
+                            paddedWaveform.index_put_(waveform, TensorIndex.Colon, TensorIndex.Slice(0, waveformSize));
                         waveformsCh.index_put_(paddedWaveform, i);
                     }
                     else
