@@ -23,6 +23,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
     private ImGuiControl _control;
     private int _numChannels;
     private int _windowSize;
+    private int _numWaveformChannels;
     private readonly List<Tensor> _waveforms = new();
     private readonly int _nWaveforms = 20;
     private int[] _currentHeads;
@@ -147,18 +148,20 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
         if (data.Count == 0)
             return;
 
-        var numChannels = data.NumChannels;
         var windowSize = data.WindowSize;
+        var numChannels = data.NumChannels;
+        var numWaveformChannels = data.NumWaveformChannels;
 
-        if (numChannels != _numChannels || windowSize != _windowSize)
+        if (windowSize != _windowSize || numChannels != _numChannels || numWaveformChannels != _numWaveformChannels)
         {
             _numChannels = numChannels;
             _windowSize = windowSize;
+            _numWaveformChannels = numWaveformChannels;
             _currentHeads = new int[numChannels];
             _validWaveforms = new int[numChannels];
             for (int i = 0; i < numChannels; i++)
             {
-                _waveforms.Add(empty([_nWaveforms, windowSize], dtype: ScalarType.Float32));
+                _waveforms.Add(empty([_nWaveforms, numWaveformChannels, windowSize], dtype: ScalarType.Float32));
             }
         }
 
@@ -173,7 +176,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
                 .cpu()
                 .contiguous();
 
-            waveforms /= waveforms.abs().max() + 1e-10;
+            waveforms /= waveforms[TensorIndex.Colon, i].abs().max() + 1e-10;
 
             var numWaveforms = (int)waveforms.size(0);
 
@@ -182,7 +185,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
 
             if (numWaveforms > _nWaveforms)
             {
-                var waveformsToAdd = waveforms[TensorIndex.Slice(numWaveforms - _nWaveforms, numWaveforms), i];
+                var waveformsToAdd = waveforms[TensorIndex.Slice(numWaveforms - _nWaveforms, numWaveforms)];
                 var waveformIndices = arange(_nWaveforms);
                 _waveforms[i].index_copy_(0, waveformIndices, waveformsToAdd);
                 currentHead = 0;
@@ -191,12 +194,12 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
             else if (currentHead + numWaveforms > _nWaveforms)
             {
                 var numToEnd = _nWaveforms - currentHead;
-                var waveformsToAddToEnd = waveforms[TensorIndex.Slice(0, numToEnd), i];
+                var waveformsToAddToEnd = waveforms[TensorIndex.Slice(0, numToEnd)];
                 var waveformIndicesToEnd = arange(currentHead, _nWaveforms);
                 _waveforms[i].index_copy_(0, waveformIndicesToEnd, waveformsToAddToEnd);
 
                 currentHead = numWaveforms - numToEnd;
-                var waveformsToAddToStart = waveforms[TensorIndex.Slice(numToEnd), i];
+                var waveformsToAddToStart = waveforms[TensorIndex.Slice(numToEnd)];
                 var waveformIndicesToStart = arange(0, currentHead);
                 _waveforms[i].index_copy_(0, waveformIndicesToStart, waveformsToAddToStart);
                 validWaveforms = _nWaveforms;

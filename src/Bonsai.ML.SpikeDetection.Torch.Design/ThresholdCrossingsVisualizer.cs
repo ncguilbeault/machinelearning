@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Reactive;
 using System.Reactive.Linq;
 using System.ComponentModel;
+using System.ComponentModel.Design;
 using System.Windows.Forms;
 using System.Linq;
 using System.Linq.Expressions;
@@ -41,7 +42,18 @@ public class ThresholdCrossingsVisualizer : MashupVisualizer
         var visualizerService = (IDialogTypeVisualizerService)provider.GetService(typeof(IDialogTypeVisualizerService));
         visualizerService?.AddControl(_baseVisualizer.Control);
 
-        base.Load(provider);
+        using var serviceContainer = new ServiceContainer(provider);
+        serviceContainer.AddService(typeof(MashupVisualizer), this);
+        for (int i = 0; i < MashupSources.Count; i++)
+        {
+            var source = MashupSources[i];
+            if (source.Visualizer is SignalPeaksOverlay signalPeaksOverlay)
+            {
+                signalPeaksOverlay.ColorIdx = i;
+            }
+            source.Visualizer.Load(serviceContainer);
+        }
+        serviceContainer.RemoveService(typeof(MashupVisualizer));
     }
 
     /// <inheritdoc/>

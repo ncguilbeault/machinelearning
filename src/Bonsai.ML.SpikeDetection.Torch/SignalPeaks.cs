@@ -8,17 +8,22 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 /// <summary>
 /// Represents the detected peaks in a signal, including their waveforms, locations, and indices.
 /// </summary>
-public readonly struct SignalPeaks(int windowSize, int numChannels, Tensor events, List<Tensor> waveforms, List<Tensor> indices) : IEnumerable<(int Sample, int Channel, Tensor Waveform, double Value)>
+public readonly struct SignalPeaks(Tensor events, List<Tensor> waveforms, List<Tensor> indices)
 {
     /// <summary>
-    /// Gets the size of the window used to extract waveforms.
+    /// Gets the size of the window around detected peaks.
     /// </summary>
-    public int WindowSize => windowSize;
+    public int WindowSize => (int)Waveforms.FirstOrDefault().size(2);
 
     /// <summary>
-    /// Gets the number of channels in the signal.
+    /// Gets the number of channels in the input signal.
     /// </summary>
-    public int NumChannels => numChannels;
+    public int NumChannels => Waveforms.Count;
+
+    /// <summary>
+    /// Gets the number of channels represented in the waveforms.
+    /// </summary>
+    public int NumWaveformChannels => (int)Waveforms.FirstOrDefault().size(1);
 
     /// <summary>
     /// Gets a mask tensor indicating the locations of detected peaks in the signal, where non-zero values correspond to detected peaks and has shape (numSamples, numChannels).
@@ -26,7 +31,7 @@ public readonly struct SignalPeaks(int windowSize, int numChannels, Tensor event
     public Tensor Events => events;
 
     /// <summary>
-    /// Gets a list of tensors containing the waveforms of detected peaks in the signal, where each tensor corresponds to detected peaks on each channel and has shape (numPeaks, numSamplesPerPeak).
+    /// Gets a list of tensors containing the waveforms of detected peaks in the signal, where each tensor corresponds to detected peaks on each channel and has shape (numPeaks, numWaveformChannels, numSamplesPerPeak).
     /// </summary>
     public List<Tensor> Waveforms => waveforms;
 
@@ -44,27 +49,5 @@ public readonly struct SignalPeaks(int windowSize, int numChannels, Tensor event
     public override string ToString()
     {
         return $"SignalPeaks(Count: {Count})";
-    }
-
-    /// <inheritdoc/>
-    public IEnumerator<(int Sample, int Channel, Tensor Waveform, double Value)> GetEnumerator()
-    {
-        for (int i = 0; i < waveforms.Count; i++)
-        {
-            for (int j = 0; j < indices[i].size(0); j++)
-            {
-                var sample = indices[i][j].item<int>();
-                var channel = i;
-                var waveform = waveforms[i][j];
-                var value = waveform[sample].to(float64).item<double>();
-                yield return (sample, channel, waveform, value);
-            }
-        }
-    }
-
-    /// <inheritdoc/>
-    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
-    {
-        return GetEnumerator();
     }
 }

@@ -55,23 +55,17 @@ public class BuildNeighbors
 
             var distances = cdist(coordinates, coordinates);
             if (!includeSelf)
-            {
-                var selfMask = eye(numCoordinates, device: device, dtype: ScalarType.Bool);
-                distances = distances[~selfMask];
-                numCoordinates -= 1;
-            }
+                distances += eye(numCoordinates, device: device) * float.PositiveInfinity;
 
-            Tensor withinRadius = ones_like(distances, dtype: ScalarType.Bool, device: device);
+            var withinRadius = ones_like(distances, dtype: ScalarType.Bool);
             if (radius.HasValue)
-            {
                 withinRadius = distances <= radius;
-            }
 
             if (numNeighbors.HasValue)
             {
                 var (_, indices) = topk(distances, numNeighbors.Value, dim: 1, largest: false);
                 var mask = zeros_like(withinRadius, device: device);
-                mask.scatter_(1, indices, true);
+                mask.scatter_(1, indices, ones_like(indices, device: device, dtype: ScalarType.Bool));
                 withinRadius &= mask;
             }
 
@@ -79,24 +73,83 @@ public class BuildNeighbors
             var totalCount = channelsWithinRadius.max().item<long>();
 
             if (totalCount == 0)
-            {
                 return new List<Tensor>(0);
-            }
 
             var neighbors = new List<Tensor>();
             for (int i = 0; i < numCoordinates; i++)
             {
                 if (channelsWithinRadius[i].item<long>() == 0)
                 {
-                    neighbors.Add(empty([], device: device));
+                    neighbors.Add(empty([], device: device).MoveToOuterDisposeScope());
                     continue;
                 }
                 var neighborIndices = where(withinRadius[i])[0];
                 var neighborIndicesSorted = neighborIndices[argsort(distances[i][neighborIndices])];
-                neighbors.Add(neighborIndicesSorted);
+                neighbors.Add(neighborIndicesSorted.MoveToOuterDisposeScope());
             }
 
             return neighbors;
+        });
+    }
+
+    public IObservable<Tuple<List<Tensor>, List<Tensor>>> Process(IObservable<Tuple<Tensor, Tensor>> source)
+    {
+        return source.Select(tuple =>
+        {
+            var coordinates = tuple.Item1;
+            var validChannels = tuple.Item2;
+
+            using var _ = NewDisposeScope();
+
+            var radius = Radius;
+            var includeSelf = IncludeSelf;
+            var numNeighbors = NumNeighbors;
+            var device = coordinates.device;
+            var numAllChannels = coordinates.size(0);
+            var numRealChannels = (int)validChannels.sum().item<long>();
+
+            var realCoords = coordinates[TensorIndex.Slice(0, numRealChannels)];
+            var distances = cdist(realCoords, coordinates);
+
+            if (!includeSelf)
+                distances += eye(numRealChannels, numAllChannels, device: device) * float.PositiveInfinity;
+
+            var withinRadius = ones_like(distances, dtype: ScalarType.Bool, device: device);
+            if (radius.HasValue)
+                withinRadius = distances <= radius.Value;
+
+            if (numNeighbors.HasValue)
+            {
+                var (_, indices) = topk(distances, numNeighbors.Value, dim: 1, largest: false);
+                var mask = zeros_like(withinRadius, device: device);
+                mask.scatter_(1, indices, ones_like(indices, device: device, dtype: ScalarType.Bool));
+                withinRadius &= mask;
+            }
+
+            var channelsWithinRadius = withinRadius.sum(dim: 1, type: ScalarType.Int64).data<long>().ToArray();
+
+            var neighbors = new List<Tensor>(numRealChannels);
+            var neighborsValidList = new List<Tensor>(numRealChannels);
+
+            for (int i = 0; i < numRealChannels; i++)
+            {
+                if (channelsWithinRadius[i] == 0)
+                {
+                    neighbors.Add(empty([], device: device).MoveToOuterDisposeScope());
+                    neighborsValidList.Add(empty([], dtype: ScalarType.Bool, device: device).MoveToOuterDisposeScope());
+                    continue;
+                }
+
+
+                var neighborIndices = where(withinRadius[i])[0];
+                var neighborIndicesSorted = neighborIndices[argsort(distances[i][neighborIndices])];
+                var neighborValid = validChannels[neighborIndicesSorted];
+
+                neighbors.Add(neighborIndicesSorted.MoveToOuterDisposeScope());
+                neighborsValidList.Add(neighborValid.MoveToOuterDisposeScope());
+            }
+
+            return Tuple.Create(neighbors, neighborsValidList);
         });
     }
 }

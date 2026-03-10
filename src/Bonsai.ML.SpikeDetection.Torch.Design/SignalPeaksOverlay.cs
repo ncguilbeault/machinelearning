@@ -30,6 +30,8 @@ public class SignalPeaksOverlay : DialogTypeVisualizer
         _pause = !_pause;
     }
 
+    internal int ColorIdx { get; set; } = 0;
+
     /// <inheritdoc/>
     public override void Show(object value)
     {
@@ -86,7 +88,7 @@ public class SignalPeaksOverlay : DialogTypeVisualizer
                 if (_xPos is null)
                     return;
 
-                var color = new Vector4(1, 0, 0, 0.8f);
+                var color = ImPlot.GetColormapColor(ColorIdx);
                 ImPlot.PushStyleColor(ImPlotCol.MarkerFill, color);
                 var strideBytes = (int)(_xPos[0].stride(0) * _xPos[0].ElementSize);
 

@@ -62,7 +62,7 @@ public class ConsolidateSignalPeaks
     }
 
     private record struct PeakKey(int Sample, int Channel);
-    private record struct PeakRef(int Sample, int Channel, int RowIndex, double Value);
+    private record struct PeakRef(int Sample, int Channel, int Count, double Value);
 
     private static List<PeakRef> Consolidate(
         SignalPeaks peaks,
@@ -77,37 +77,37 @@ public class ConsolidateSignalPeaks
         for (int ch = 0; ch < peaks.NumChannels; ch++)
         {
             var idxTensor = peaks.Indices[ch];
-            var wfTensor = peaks.Waveforms[ch];
+            var waveformTensor = peaks.Waveforms[ch];
 
-            int n = (int)idxTensor.size(0);
-            var list = new List<PeakRef>(n);
+            int numWaveforms = (int)idxTensor.size(0);
+            var list = new List<PeakRef>(numWaveforms);
 
-            for (int row = 0; row < n; row++)
+            for (int i = 0; i < numWaveforms; i++)
             {
-                int sample = idxTensor[row].to(ScalarType.Int32).item<int>();
-                var waveform = wfTensor[row];
+                int sample = idxTensor[i].to(ScalarType.Int32).item<int>();
+                var waveform = waveformTensor[i, ch];
 
                 double value = waveform.min().to(ScalarType.Float64).item<double>();
-                var pr = new PeakRef(sample, ch, row, value);
+                var peakRef = new PeakRef(sample, ch, i, value);
 
-                list.Add(pr);
-                peakId[new PeakKey(sample, ch)] = pr;
+                list.Add(peakRef);
+                peakId[new PeakKey(sample, ch)] = peakRef;
             }
 
             list.Sort((a, b) => a.Sample.CompareTo(b.Sample));
             byCh[ch] = list;
         }
 
-        int tw = (int)Math.Round(temporalWindowSeconds * fs);
+        int timeWindow = (int)Math.Round(temporalWindowSeconds * fs);
 
         var visited = new HashSet<PeakKey>();
         var chosen = new List<PeakRef>();
 
         foreach (var kv in byCh)
         {
-            foreach (var p0 in kv.Value)
+            foreach (var peak0 in kv.Value)
             {
-                var key0 = new PeakKey(p0.Sample, p0.Channel);
+                var key0 = new PeakKey(peak0.Sample, peak0.Channel);
                 if (visited.Contains(key0))
                     continue;
 
@@ -119,36 +119,36 @@ public class ConsolidateSignalPeaks
 
                 while (q.Count > 0)
                 {
-                    var k = q.Dequeue();
-                    if (!peakId.TryGetValue(k, out var pr))
+                    var keyNew = q.Dequeue();
+                    if (!peakId.TryGetValue(keyNew, out var peakRef))
                         continue;
 
-                    cluster.Add(pr);
+                    cluster.Add(peakRef);
 
-                    var candidateChannels = neighbors[pr.Channel].to(ScalarType.Int32).data<int>().ToArray();
+                    var candidateChannels = neighbors[peakRef.Channel].to(ScalarType.Int32).data<int>().ToArray();
 
-                    foreach (int c2 in candidateChannels)
+                    foreach (int ch2 in candidateChannels)
                     {
-                        if (c2 < 0 || c2 >= peaks.NumChannels) continue;
-                        if (!byCh.TryGetValue(c2, out var lst) || lst.Count == 0)
+                        if (ch2 < 0 || ch2 >= peaks.NumChannels) continue;
+                        if (!byCh.TryGetValue(ch2, out var peakRefList) || peakRefList.Count == 0)
                             continue;
 
-                        int s = pr.Sample;
-                        int lo = s - tw;
-                        int hi = s + tw;
+                        int sample = peakRef.Sample;
+                        int lowRange = sample - timeWindow;
+                        int highRange = sample + timeWindow;
 
-                        int start = LowerBoundBySample(lst, lo);
-                        for (int i = start; i < lst.Count; i++)
+                        int start = LowerBoundBySample(peakRefList, lowRange);
+                        for (int i = start; i < peakRefList.Count; i++)
                         {
-                            var cand = lst[i];
-                            if (cand.Sample > hi)
+                            var candidate = peakRefList[i];
+                            if (candidate.Sample > highRange)
                                 break;
 
-                            var k2 = new PeakKey(cand.Sample, cand.Channel);
-                            if (peakId.ContainsKey(k2) && !visited.Contains(k2))
+                            var key2 = new PeakKey(candidate.Sample, candidate.Channel);
+                            if (peakId.ContainsKey(key2) && !visited.Contains(key2))
                             {
-                                visited.Add(k2);
-                                q.Enqueue(k2);
+                                visited.Add(key2);
+                                q.Enqueue(key2);
                             }
                         }
                     }
@@ -171,82 +171,91 @@ public class ConsolidateSignalPeaks
 
     private static int LowerBoundBySample(List<PeakRef> list, int target)
     {
-        int lo = 0, hi = list.Count;
-        while (lo < hi)
+        var low = 0;
+        var high = list.Count;
+        while (low < high)
         {
-            int mid = lo + ((hi - lo) / 2);
-            if (list[mid].Sample < target) lo = mid + 1;
-            else hi = mid;
+            int mid = low + ((high - low) / 2);
+            if (list[mid].Sample < target) low = mid + 1;
+            else high = mid;
         }
-        return lo;
+        return low;
     }
 
     private static SignalPeaks BuildSubsetSignalPeaks(SignalPeaks original, List<PeakRef> chosen, List<Tensor> neighborChannels, List<Tensor> neighborsValid)
     {
+        var idxType = original.Indices[0].dtype;
+        var waveformType = original.Waveforms[0].dtype;
+        var eventType = original.Events.dtype;
+        var device = original.Events.device;
+
+        var waveformSize = original.Waveforms[0].size(2);
+
         var chosenByCh = new List<List<int>>(original.NumChannels);
         for (int ch = 0; ch < original.NumChannels; ch++)
             chosenByCh.Add(new List<int>());
 
         foreach (var p in chosen)
-            chosenByCh[p.Channel].Add(p.RowIndex);
+            chosenByCh[p.Channel].Add(p.Count);
 
         var newIndices = new List<Tensor>(original.NumChannels);
         var newWaveforms = new List<Tensor>(original.NumChannels);
 
         for (int ch = 0; ch < original.NumChannels; ch++)
         {
-            var rows = chosenByCh[ch];
-            rows.Sort();
+            var waveformCounts = chosenByCh[ch];
+            waveformCounts.Sort();
+            var waveformCount = waveformCounts.Count;
+            var neighborsCount = neighborChannels[ch].size(0);
 
-            if (rows.Count == 0)
+            if (waveformCount == 0)
             {
-                var emptyIdx = empty([0], dtype: original.Indices[ch].dtype, device: original.Indices[ch].device);
-                var emptyWf = empty(
-                    [0, neighborChannels[ch].size(0), original.Waveforms[ch].size(2)],
-                    dtype: original.Waveforms[ch].dtype,
-                    device: original.Waveforms[ch].device);
+                var emptyIdx = empty([0], dtype: idxType, device: device);
+                var emptyWaveform = empty(
+                    [0, neighborsCount, waveformSize],
+                    dtype: waveformType,
+                    device: device);
 
                 newIndices.Add(emptyIdx);
-                newWaveforms.Add(emptyWf);
+                newWaveforms.Add(emptyWaveform);
                 continue;
             }
 
-            var idx = tensor(rows, dtype: ScalarType.Int64, device: original.Indices[ch].device);
+            var waveformIdx = tensor(waveformCounts, dtype: ScalarType.Int64, device: device);
 
-            var subIdx = original.Indices[ch].index_select(0, idx);
+            var newIdx = original.Indices[ch].index_select(0, waveformIdx);
 
-            var subWf = zeros([idx.size(0), neighborChannels[ch].size(0), original.Waveforms[ch].size(2)],
-                dtype: original.Waveforms[ch].dtype, device: original.Waveforms[ch].device);
+            var newWaveform = zeros([waveformCount, neighborsCount, waveformSize],
+                dtype: waveformType, device: device);
 
-            for (var i = 0; i < idx.size(0); i++)
+            for (var i = 0; i < waveformCount; i++)
             {
-                for (var j = 0; j < neighborChannels[ch].size(0); j++)
+                for (var j = 0; j < neighborsCount; j++)
                 {
                     if (neighborsValid[ch][j].item<bool>())
                     {
-                        var neighborCh = neighborChannels[ch][j].item<int>();
-                        var neighborWaveform = original.Waveforms[neighborCh].index_select(0, idx);
-                        subWf[i, j] = neighborWaveform[i];
+                        var neighborCh = neighborChannels[ch][j];
+                        var channelWaveforms = original.Waveforms[ch];
+                        var neighborWaveform = channelWaveforms[waveformIdx[i], neighborCh];
+                        newWaveform[i, j] = neighborWaveform;
                     }
                 }
             }
 
-            newIndices.Add(subIdx);
-            newWaveforms.Add(subWf);
+            newIndices.Add(newIdx);
+            newWaveforms.Add(newWaveform);
         }
 
         var numSamples = original.Events.size(0);
         var numChannels = original.Events.size(1);
 
-        var newEvents = zeros([numSamples, numChannels],
-                                    dtype: original.Events.dtype,
-                                    device: original.Events.device);
+        var newEvents = zeros([numSamples, numChannels], dtype: eventType, device: device);
 
         foreach (var p in chosen)
         {
-            newEvents[p.Sample, p.Channel] = ones([], dtype: original.Events.dtype, device: original.Events.device);
+            newEvents[p.Sample, p.Channel] = ones([], dtype: eventType, device: device);
         }
 
-        return new SignalPeaks(original.WindowSize, original.NumChannels, newEvents, newWaveforms, newIndices);
+        return new SignalPeaks(newEvents, newWaveforms, newIndices);
     }
 }

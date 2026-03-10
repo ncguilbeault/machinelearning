@@ -65,6 +65,9 @@ public class FindPeaks
 
             var x = PeakMethod == Method.LocalMaxima ? value : -value;
 
+            var type = x.dtype;
+            var device = x.device;
+
             Tensor events = zeros_like(x, dtype: ScalarType.Int8);
             List<Tensor> peakIndices = new();
             List<Tensor> waveforms = new();
@@ -74,10 +77,10 @@ public class FindPeaks
                 events = events.MoveToOuterDisposeScope();
                 for (int ch = 0; ch < numChannels; ch++)
                 {
-                    waveforms.Add(empty([0, numChannels, windowSize], dtype: x.dtype, device: x.device).MoveToOuterDisposeScope());
-                    peakIndices.Add(empty([0], dtype: ScalarType.Int64, device: x.device).MoveToOuterDisposeScope());
+                    waveforms.Add(empty([0, numChannels, windowSize], dtype: type, device: device).MoveToOuterDisposeScope());
+                    peakIndices.Add(empty([0], dtype: ScalarType.Int64, device: device).MoveToOuterDisposeScope());
                 }
-                return new SignalPeaks(windowSize, numChannels, events, waveforms, peakIndices);
+                return new SignalPeaks(events, waveforms, peakIndices);
             }
 
             var xm1 = x.slice(0, 0, numSamples - 2, 1);
@@ -115,17 +118,17 @@ public class FindPeaks
                 var indices = nonzero(events[TensorIndex.Colon, ch]).squeeze(1);
                 peakIndices.Add(indices.MoveToOuterDisposeScope());
                 var numPeaks = countPeaks[ch].item<long>();
-                var waveformsCh = empty([numPeaks, numChannels, windowSize], dtype: x.dtype, device: x.device);
+                var waveformsCh = empty([numPeaks, numChannels, windowSize], dtype: type, device: device);
                 for (int i = 0; i < numPeaks; i++)
                 {
                     var idx = indices[i].item<long>();
                     var start = Math.Max(0, idx - windowSize / 2);
                     var end = Math.Min(numSamples, idx + windowSize / 2);
-                    var waveform = value[TensorIndex.Slice(start, end)];
+                    var waveform = value[TensorIndex.Slice(start, end)].T;
                     var waveformSize = end - start;
                     if (waveformSize < windowSize)
                     {
-                        var paddedWaveform = zeros([numChannels, windowSize], dtype: x.dtype, device: x.device);
+                        var paddedWaveform = zeros([numChannels, windowSize], dtype: type, device: device);
                         if (start == 0)
                             paddedWaveform.index_put_(waveform, TensorIndex.Colon, TensorIndex.Slice(windowSize - end, windowSize));
                         else
@@ -140,7 +143,7 @@ public class FindPeaks
                 waveforms.Add(waveformsCh.MoveToOuterDisposeScope());
             }
             events = events.MoveToOuterDisposeScope();
-            return new SignalPeaks(windowSize, numChannels, events, waveforms, peakIndices);
+            return new SignalPeaks(events, waveforms, peakIndices);
         });
     }
 }
