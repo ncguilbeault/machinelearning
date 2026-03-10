@@ -38,7 +38,7 @@ public class SignalPeaksOverlay : DialogTypeVisualizer
         if (_pause)
             return;
 
-        var (rawDataObj, peaksObj) = (Tuple<object, object>)value;
+        var (rawDataObj, peaksObj) = (ValueTuple<object, object>)value;
         var rawData = (Tensor)rawDataObj;
         var peaks = (SignalPeaks)peaksObj;
         var indices = peaks.Indices;
@@ -89,6 +89,7 @@ public class SignalPeaksOverlay : DialogTypeVisualizer
                     return;
 
                 var color = ImPlot.GetColormapColor(ColorIdx);
+
                 ImPlot.PushStyleColor(ImPlotCol.MarkerFill, color);
                 var strideBytes = (int)(_xPos[0].stride(0) * _xPos[0].ElementSize);
 

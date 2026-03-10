@@ -68,6 +68,14 @@ public class ThresholdCrossingsVisualizer : MashupVisualizer
         _baseVisualizer.ShowBuffer(values);
     }
 
+    private enum SourceType
+    {
+        Main,
+        Mashup
+    }
+
+    private record struct ShowAction(SourceType Type, Action<object> Show, object Value);
+
     /// <inheritdoc/>
     public override IObservable<object> Visualize(IObservable<IObservable<object>> source, IServiceProvider provider)
     {
@@ -109,35 +117,43 @@ public class ThresholdCrossingsVisualizer : MashupVisualizer
                     timer.Start();
 
                     var mainSource = source.SelectMany(xs =>
-                        xs.Select<object, (Action<object>, object)>(value => (_baseVisualizer.Show, value)).Do(_ => { },
-                            () => visualizerControl.BeginInvoke(SequenceCompleted)));
+                        xs.Select(value => new ShowAction(SourceType.Main, _baseVisualizer.Show, value)));
 
-                    var mashupSource = Observable.Merge(MashupSources.Select(mashupSource =>
+                    var mashupSources = MashupSources.Select(mashupSource =>
                     {
                         var visualizer = mashupSource.Visualizer;
                         var visualizerSource = mashupSource.Source.Output;
-                        return visualizerSource.SelectMany(xs => xs.Select<object, (Action<object>, object)>(value => (visualizer.Show, value)));
-                    }));
+                        return visualizerSource.SelectMany(xs => xs.Select(value => new ShowAction(SourceType.Mashup, visualizer.Show, value)));
+                    });
 
-                    return mainSource.Zip(
-                            mashupSource,
-                            (mainValue, mashupValue) => (mainValue, mashupValue))
+                    return mashupSources
+                        .Prepend(mainSource)
+                        .Zip()
                         .ObserveOn(visualizerControl)
                         .Timestamp(HighResolutionScheduler.Default)
                         .Buffer(() => timerTick)
                         .Do(buffer =>
                         {
-                            var list = (IList<Timestamped<((Action<object>, object), (Action<object>, object))>>)buffer;
+                            var list = (IList<Timestamped<IList<ShowAction>>>)buffer;
                             if (list.Count == 0)
                                 return;
                             var timestamp = list[list.Count - 1].Timestamp;
-                            var (mainShow, mainValue) = list[list.Count - 1].Value.Item1;
-                            mainShow(mainValue);
-                            var (mashupShow, mashupValue) = list[list.Count - 1].Value.Item2;
-                            object value = Tuple.Create(mainValue, mashupValue);
-                            mashupShow(value);
+                            var showActions = list[list.Count - 1].Value;
+                            object mainValue = null;
+                            foreach (var showAction in showActions)
+                            {
+                                if (showAction.Type == SourceType.Main)
+                                {
+                                    mainValue = showAction.Value;
+                                    showAction.Show(mainValue);
+                                }
+                                else
+                                {
+                                    var mashupValue = (mainValue, showAction.Value);
+                                    showAction.Show(mashupValue);
+                                }
+                            }
                         })
-                        .Select(buffer => buffer.Select(x => x.Value.mainValue.Item2).LastOrDefault())
                         .Finally(timer.Stop);
                 }
             );
