@@ -155,13 +155,13 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
         if (windowSize != _windowSize || numChannels != _numChannels || numWaveformChannels != _numWaveformChannels)
         {
             _numChannels = numChannels;
-            _windowSize = windowSize;
             _numWaveformChannels = numWaveformChannels;
+            _windowSize = windowSize;
             _currentHeads = new int[numChannels];
             _validWaveforms = new int[numChannels];
             for (int i = 0; i < numChannels; i++)
             {
-                _waveforms.Add(empty([_nWaveforms, numWaveformChannels, windowSize], dtype: ScalarType.Float32));
+                _waveforms.Add(empty([_nWaveforms, windowSize], dtype: ScalarType.Float32));
             }
         }
 
@@ -170,13 +170,15 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
             var currentHead = _currentHeads[i];
             var validWaveforms = _validWaveforms[i];
 
-            var waveforms = data.Waveforms[i]
+            var allWaveforms = data.Waveforms[i]
                 .detach()
                 .to(ScalarType.Float32)
                 .cpu()
                 .contiguous();
 
-            waveforms /= waveforms[TensorIndex.Colon, i].abs().max() + 1e-10;
+            var waveforms = allWaveforms[TensorIndex.Colon, i];
+
+            waveforms /= waveforms.abs().max(dim: 1).values.unsqueeze(1) + 1e-10;
 
             var numWaveforms = (int)waveforms.size(0);
 
@@ -207,7 +209,7 @@ public class SignalPeaksVisualizer : DialogTypeVisualizer
             else
             {
                 var waveformIndices = arange(currentHead, currentHead + numWaveforms);
-                _waveforms[i].index_copy_(0, waveformIndices, waveforms[TensorIndex.Colon, i]);
+                _waveforms[i].index_copy_(0, waveformIndices, waveforms);
                 currentHead += numWaveforms;
                 validWaveforms = Math.Max(validWaveforms, currentHead);
             }
