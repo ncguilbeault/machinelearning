@@ -8,21 +8,28 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 public class RobustScaler : Module<Tensor, Tensor>
 {
     private readonly int _numChannels;
-    private Tensor _learningRateMedian0;
-    private Tensor _learningRateMad0;
+    private readonly Tensor _learningRateMedian0;
+    private readonly Tensor _learningRateMad0;
     private readonly double _scale;
     private readonly double _eps;
     private readonly bool _warmupInit;
     private readonly double? _decay;
     private readonly int _itersPerBatch;
+    private readonly double _convergenceThreshold;
     private readonly double _clampSMin;
     private Tensor _medians;
     private Tensor _mads;
     private Tensor _counts;
     private Tensor _quantile;
     private bool _initialized;
+    private bool _converged = false;
+    private Tensor _prevMedians = null;
+
+    public bool Converged => _converged;
 
     public Tensor Medians => _medians;
+
+    public Tensor Mads => _mads;
 
     public RobustScaler(
         int numChannels,
@@ -33,6 +40,7 @@ public class RobustScaler : Module<Tensor, Tensor>
         bool warmupInit = true,
         double? decay = null,
         int itersPerBatch = 2,
+        double convergenceThreshold = 1e-3,
         Device device = null
     ) : base(nameof(RobustScaler))
     {
@@ -44,6 +52,7 @@ public class RobustScaler : Module<Tensor, Tensor>
         _warmupInit = warmupInit;
         _decay = decay;
         _itersPerBatch = Math.Max(1, itersPerBatch);
+        _convergenceThreshold = convergenceThreshold;
 
         _medians = zeros([_numChannels], dtype: ScalarType.Float32);
         _mads = ones([_numChannels], dtype: ScalarType.Float32);
@@ -93,7 +102,6 @@ public class RobustScaler : Module<Tensor, Tensor>
 
         var (learningRateMedian, learningRateMad) = UpdateLearningRate();
 
-        // A tiny fixed loop per batch (1–4) is cheap and improves accuracy
         for (int k = 0; k < _itersPerBatch; k++)
         {
             var residuals = x - _medians;
@@ -111,6 +119,15 @@ public class RobustScaler : Module<Tensor, Tensor>
         }
 
         _counts.add_(1);
+
+        if (!_converged && _prevMedians is not null)
+        {
+            var medianChange = _medians.sub(_prevMedians).abs().max().to(ScalarType.Float32).item<float>();
+            if (medianChange < _convergenceThreshold)
+                _converged = true;
+        }
+
+        _prevMedians = _medians.clone();
     }
 
     /// <summary>

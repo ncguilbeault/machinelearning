@@ -11,53 +11,15 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 [WorkflowElementCategory(ElementCategory.Transform)]
 public class ScaleByMad
 {
-    private RobustScaler _scaler;
-    private bool _converged = false;
-    private Tensor _prevMedians;
-    public double LearningRateMedian { get; set; } = 0.05;
-    public double LearningRateMad { get; set; } = 0.05;
-    public double? LearningRateDecay { get; set; } = null;
-    public int IterationsPerBatch { get; set; } = 1;
-    public double ConvergenceThreshold { get; set; } = 1e-3;
     public IObservable<Tensor> Process(IObservable<Tensor> source)
     {
         return source.Select(x =>
         {
-            _scaler ??= new RobustScaler(
-                numChannels: (int)x.size(1),
-                lr_m: LearningRateMedian,
-                lr_s: LearningRateMad,
-                decay: LearningRateDecay,
-                itersPerBatch: IterationsPerBatch,
-                device: x.device
-            );
-
-            if (_converged)
-                return _scaler.Transform(x);
-
-            var scaled = _scaler.UpdateTransform(x);
-
-            if (_prevMedians is null)
-            {
-                _prevMedians = _scaler.Medians.clone();
-                return scaled;
-            }
-
-            var medianChange = _scaler.Medians.sub(_prevMedians).abs().max().to(ScalarType.Float32).item<float>();
-
-            if (medianChange < ConvergenceThreshold)
-                _converged = true;
-
-            _prevMedians = _scaler.Medians.clone();
-
+            var q = tensor(0.5, dtype: x.dtype, device: x.device);
+            var median = quantile(x, q, dim: 0);
+            var mad = quantile((x - median).abs(), q, dim: 0);
+            var scaled = (x - median) / (mad * 1.4826).clamp_min(1e-10);
             return scaled;
-        }).Finally(() =>
-        {
-            _scaler?.Dispose();
-            _scaler = null;
-            _prevMedians?.Dispose();
-            _prevMedians = null;
-            _converged = false;
         });
     }
 }

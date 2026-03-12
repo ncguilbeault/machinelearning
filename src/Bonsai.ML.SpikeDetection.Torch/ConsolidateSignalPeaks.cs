@@ -212,7 +212,7 @@ public class ConsolidateSignalPeaks
             {
                 var emptyIdx = empty([0], dtype: idxType, device: device);
                 var emptyWaveform = empty(
-                    [0, neighborsCount, waveformSize],
+                    [0, neighborsCount, waveformSize + 1],
                     dtype: waveformType,
                     device: device);
 
@@ -225,20 +225,20 @@ public class ConsolidateSignalPeaks
 
             var newIdx = original.Indices[ch].index_select(0, waveformIdx);
 
-            var newWaveform = zeros([waveformCount, neighborsCount, waveformSize],
+            var newWaveform = zeros([waveformCount, neighborsCount, waveformSize + 1],
                 dtype: waveformType, device: device);
 
             for (var i = 0; i < waveformCount; i++)
             {
                 for (var j = 0; j < neighborsCount; j++)
                 {
-                    if (neighborsValid[ch][j].item<bool>())
-                    {
-                        var neighborCh = neighborChannels[ch][j];
-                        var channelWaveforms = original.Waveforms[ch];
-                        var neighborWaveform = channelWaveforms[waveformIdx[i], neighborCh];
-                        newWaveform[i, j] = neighborWaveform;
-                    }
+                    var neighborCh = neighborChannels[ch][j];
+                    var channelWaveforms = original.Waveforms[ch];
+                    if (neighborCh.item<long>() >= original.NumChannels)
+                        continue;
+                    var neighborWaveform = channelWaveforms[waveformIdx[i], neighborCh];
+                    newWaveform[i, j, TensorIndex.Slice(0, waveformSize)] = neighborWaveform;
+                    newWaveform[i, j, -1] = neighborsValid[ch][j];
                 }
             }
 

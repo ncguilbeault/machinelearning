@@ -8,7 +8,7 @@ namespace Bonsai.ML.SpikeDetection.Torch;
 /// <summary>
 /// Represents the detected peaks in a signal, including their waveforms, locations, and indices.
 /// </summary>
-public readonly struct SignalPeaks(Tensor events, List<Tensor> waveforms, List<Tensor> indices)
+public readonly struct SignalPeaks(Tensor events, List<Tensor> waveforms, List<Tensor> indices) : IEnumerable<(int Sample, int Channel, Tensor Waveform)>
 {
     /// <summary>
     /// Gets the size of the window around detected peaks.
@@ -49,5 +49,26 @@ public readonly struct SignalPeaks(Tensor events, List<Tensor> waveforms, List<T
     public override string ToString()
     {
         return $"SignalPeaks(Count: {Count})";
+    }
+
+    /// <inheritdoc/>
+    public IEnumerator<(int Sample, int Channel, Tensor Waveform)> GetEnumerator()
+    {
+        for (int i = 0; i < waveforms.Count; i++)
+        {
+            for (int j = 0; j < indices[i].size(0); j++)
+            {
+                var sample = indices[i][j].to(ScalarType.Int32).item<int>();
+                var channel = i;
+                var waveform = waveforms[i][j].view(1, NumWaveformChannels, WindowSize);
+                yield return (sample, channel, waveform);
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+    {
+        return GetEnumerator();
     }
 }
