@@ -31,3 +31,6 @@
     - name: Bonsai.ML.Lds.Torch
     - name: Overview
       href: Lds.Torch/lds-torch-overview.md
+    - name: Bonsai.ML.Pca.Torch
+    - name: Overview
+      href: Pca.Torch/pca-torch-overview.md
