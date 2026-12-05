@@ -40,7 +40,7 @@
       <Expression xsi:type="SubscribeSubject">
         <Name>Observation</Name>
       </Expression>
-      <Expression xsi:type="IncludeWorkflow" Path="Bonsai.ML.Lds.Python:LinearRegression.PerformInference.bonsai">
+      <Expression xsi:type="IncludeWorkflow" Path="Bonsai.ML.Lds.Python:Kinematics.PerformInference.bonsai">
         <Name>model</Name>
       </Expression>
       <Expression xsi:type="rx:BehaviorSubject">
