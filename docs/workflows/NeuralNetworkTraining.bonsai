@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<WorkflowBuilder Version="2.9.0"
+                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                 xmlns:p1="clr-namespace:Bonsai.ML.Torch.NeuralNets;assembly=Bonsai.ML.Torch"
+                 xmlns:p2="clr-namespace:Bonsai.ML.Torch.NeuralNets.Linear;assembly=Bonsai.ML.Torch"
+                 xmlns:p3="clr-namespace:Bonsai.ML.Torch.NeuralNets.ActivationFunction;assembly=Bonsai.ML.Torch"
+                 xmlns:p4="clr-namespace:Bonsai.ML.Torch.NeuralNets.Optimizer;assembly=Bonsai.ML.Torch"
+                 xmlns:p5="clr-namespace:Bonsai.ML.Torch.NeuralNets.Loss;assembly=Bonsai.ML.Torch"
+                 xmlns:rx="clr-namespace:Bonsai.Reactive;assembly=Bonsai.Core"
+                 xmlns="https://bonsai-rx.org/2018/workflow">
+  <Workflow>
+    <Nodes>
+      <Expression xsi:type="p1:CreateModule">
+        <Name>Model</Name>
+        <Workflow>
+          <Nodes>
+            <Expression xsi:type="WorkflowInput">
+              <Name>Source1</Name>
+            </Expression>
+            <Expression xsi:type="p1:LinearModuleBuilder">
+              <p1:LinearModule xsi:type="p2:Linear">
+                <p2:InputSize>2</p2:InputSize>
+                <p2:OutputSize>16</p2:OutputSize>
+                <p2:HasBias>true</p2:HasBias>
+                <p2:Type xsi:nil="true" />
+              </p1:LinearModule>
+            </Expression>
+            <Expression xsi:type="p1:ActivationFunctionBuilder">
+              <p1:ActivationFunction xsi:type="p3:Relu">
+                <p3:Inplace>false</p3:Inplace>
+              </p1:ActivationFunction>
+            </Expression>
+            <Expression xsi:type="p1:LinearModuleBuilder">
+              <p1:LinearModule xsi:type="p2:Linear">
+                <p2:InputSize>16</p2:InputSize>
+                <p2:OutputSize>1</p2:OutputSize>
+                <p2:HasBias>true</p2:HasBias>
+                <p2:Type xsi:nil="true" />
+              </p1:LinearModule>
+            </Expression>
+            <Expression xsi:type="WorkflowOutput" />
+          </Nodes>
+          <Edges>
+            <Edge From="0" To="1" Label="Source1" />
+            <Edge From="1" To="2" Label="Source1" />
+            <Edge From="2" To="3" Label="Source1" />
+            <Edge From="3" To="4" Label="Source1" />
+          </Edges>
+        </Workflow>
+      </Expression>
+      <Expression xsi:type="rx:BehaviorSubject">
+        <Name>Model</Name>
+      </Expression>
+      <Expression xsi:type="SubscribeSubject">
+        <Name>Model</Name>
+      </Expression>
+      <Expression xsi:type="p1:OptimizerBuilder">
+        <p1:OptimizerModule xsi:type="p4:Adam">
+          <p4:LearningRate>0.001</p4:LearningRate>
+          <p4:BetaGradient>0.9</p4:BetaGradient>
+          <p4:BetaSquaredGradient>0.999</p4:BetaSquaredGradient>
+          <p4:Eps>1E-08</p4:Eps>
+          <p4:WeightDecay>0</p4:WeightDecay>
+          <p4:Amsgrad>false</p4:Amsgrad>
+          <p4:Maximize>false</p4:Maximize>
+        </p1:OptimizerModule>
+      </Expression>
+      <Expression xsi:type="rx:BehaviorSubject">
+        <Name>Optimizer</Name>
+      </Expression>
+      <Expression xsi:type="p1:LossBuilder">
+        <p1:LossModule xsi:type="p5:MeanSquaredError">
+          <p5:Reduction>Mean</p5:Reduction>
+        </p1:LossModule>
+      </Expression>
+      <Expression xsi:type="rx:BehaviorSubject">
+        <Name>Criterion</Name>
+      </Expression>
+      <Expression xsi:type="SubscribeSubject">
+        <Name>Input</Name>
+      </Expression>
+      <Expression xsi:type="p1:ForwardBuilder">
+        <Name>Model</Name>
+      </Expression>
+      <Expression xsi:type="SubscribeSubject">
+        <Name>Target</Name>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="rx:Zip" />
+      </Expression>
+      <Expression xsi:type="p1:ForwardBuilder">
+        <Name>Criterion</Name>
+      </Expression>
+      <Expression xsi:type="Combinator">
+        <Combinator xsi:type="p1:Backward" />
+      </Expression>
+      <Expression xsi:type="p1:OptimizationStep">
+        <Name>Optimizer</Name>
+      </Expression>
+      <Expression xsi:type="p1:ZeroGradient">
+        <Name>Optimizer</Name>
+      </Expression>
+    </Nodes>
+    <Edges>
+      <Edge From="0" To="1" Label="Source1" />
+      <Edge From="2" To="3" Label="Source1" />
+      <Edge From="3" To="4" Label="Source1" />
+      <Edge From="5" To="6" Label="Source1" />
+      <Edge From="7" To="8" Label="Source1" />
+      <Edge From="8" To="10" Label="Source1" />
+      <Edge From="9" To="10" Label="Source2" />
+      <Edge From="10" To="11" Label="Source1" />
+      <Edge From="11" To="12" Label="Source1" />
+      <Edge From="12" To="13" Label="Source1" />
+      <Edge From="13" To="14" Label="Source1" />
+    </Edges>
+  </Workflow>
+</WorkflowBuilder>

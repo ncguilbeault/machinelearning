@@ -26,5 +26,7 @@
     - name: Bonsai.ML.Torch
     - name: Overview
       href: Torch/torch-overview.md
+    - name: Neural Networks
+      href: Torch/torch-neural-networks.md
     - name: Linear Dynamical Systems
       href: Lds.Torch/lds-torch-overview.md
