@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using static TorchSharp.torch;
@@ -20,7 +20,7 @@ namespace Bonsai.ML.Torch.NeuralNets;
 /// </remarks>
 [Combinator]
 [Description("Registers each module in the sequence as a child of the module whose workflow contains the operator.")]
-[WorkflowElementCategory(ElementCategory.Sink)]
+[WorkflowElementCategory(ElementCategory.Combinator)]
 public class RegisterModule
 {
     /// <summary>

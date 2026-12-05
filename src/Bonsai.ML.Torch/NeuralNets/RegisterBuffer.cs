@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using static TorchSharp.torch;
@@ -17,7 +17,7 @@ namespace Bonsai.ML.Torch.NeuralNets;
 /// </remarks>
 [Combinator]
 [Description("Registers a buffer on the module whose workflow contains the operator.")]
-[WorkflowElementCategory(ElementCategory.Transform)]
+[WorkflowElementCategory(ElementCategory.Combinator)]
 public class RegisterBuffer
 {
     /// <summary>

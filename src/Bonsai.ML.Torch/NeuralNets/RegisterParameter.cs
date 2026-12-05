@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.ComponentModel;
 using System.Reactive.Linq;
 using TorchSharp.Modules;
@@ -18,7 +18,7 @@ namespace Bonsai.ML.Torch.NeuralNets;
 /// </remarks>
 [Combinator]
 [Description("Registers a trainable parameter on the module whose workflow contains the operator.")]
-[WorkflowElementCategory(ElementCategory.Transform)]
+[WorkflowElementCategory(ElementCategory.Combinator)]
 public class RegisterParameter
 {
     /// <summary>
