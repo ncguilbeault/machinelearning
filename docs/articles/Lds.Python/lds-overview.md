@@ -1,6 +1,11 @@
-# Overview
+# Bonsai.ML.Lds.Python - Overview
 
-The LinearDynamicalSystems package provides a Bonsai interface to interact with the [lds_python](https://github.com/joacorapela/lds_python) package.
+The `Bonsai.ML.Lds.Python` package provides a Bonsai interface to interact with the [lds_python](https://github.com/joacorapela/lds_python) package, which uses the Kalman filter to infer kinematics and to perform online Bayesian linear regression.
+
+> [!NOTE]
+> The package is named `Bonsai.ML.Lds.Python` in the `0.5.0-rc.2` pre-release, which is installed by following the steps for [installing the pre-release](../../index.md#installing-the-pre-release). In version `0.4.1`, which is available from NuGet, the package is named `Bonsai.ML.LinearDynamicalSystems`.
+
+The [Bonsai.ML.Lds.Torch](../Lds.Torch/lds-torch-overview.md) package provides a Kalman filter which runs without Python, with general linear dynamical system models and parameter estimation.
 
 ### General Guide
 

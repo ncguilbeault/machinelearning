@@ -97,8 +97,8 @@ Move onto the next step.
 .bonsai\Bonsai.exe
 ```
 
-2. Open Bonsai's `Package Manager` from the startup menu and install the `Bonsai.ML.LinearDynamicalSystems` bonsai package from the menu. When installing the package, make sure to enter `Accept` on the prompts when asked to accept *Terms and Conditions* during installation.
+2. Open Bonsai's `Package Manager` from the startup menu and install the `Bonsai.ML.Lds.Python` bonsai package from the menu. Install the `Bonsai.ML.Lds.Python.Design` package as well to get the visualizers for the package. In the `0.5.0-rc.2` pre-release, the packages are installed from the package source described in [installing the pre-release](../../index.md#installing-the-pre-release). When installing the package, make sure to enter `Accept` on the prompts when asked to accept *Terms and Conditions* during installation.
 
-You will now have access to `Bonsai.ML.LinearDynamicalSystems` modules from the Bonsai toolbox.
+You will now have access to `Bonsai.ML.Lds.Python` modules from the Bonsai toolbox.
 
 If all of these steps worked for you, head to the section on [Getting Started](lds-getting-started.md).

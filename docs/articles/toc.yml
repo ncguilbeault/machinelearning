@@ -6,24 +6,24 @@
   href: documentation-guide.md
 - name: Packages
   items:
-    - name: LinearDynamicalSystems
+    - name: Bonsai.ML.Lds.Python
     - name: Overview
-      href: LinearDynamicalSystems/lds-overview.md
+      href: Lds.Python/lds-overview.md
     - name: Installing on Windows
-      href: LinearDynamicalSystems/lds-installation-guide-windows.md
+      href: Lds.Python/lds-installation-guide-windows.md
     - name: Installing on Linux
-      href: LinearDynamicalSystems/lds-installation-guide-linux.md
+      href: Lds.Python/lds-installation-guide-linux.md
     - name: Getting Started
-      href: LinearDynamicalSystems/lds-getting-started.md
-    - name: HiddenMarkovModels
+      href: Lds.Python/lds-getting-started.md
+    - name: Bonsai.ML.Hmm.Python
     - name: Overview
-      href: HiddenMarkovModels/hmm-overview.md
+      href: Hmm.Python/hmm-overview.md
     - name: Getting Started
-      href: HiddenMarkovModels/hmm-getting-started.md
-    - name: PointProcessDecoder
+      href: Hmm.Python/hmm-getting-started.md
+    - name: Bonsai.ML.PointProcessDecoder
     - name: Overview
       href: PointProcessDecoder/ppd-overview.md
-    - name: Torch
+    - name: Bonsai.ML.Torch
     - name: Overview
       href: Torch/torch-overview.md
     - name: Linear Dynamical Systems
