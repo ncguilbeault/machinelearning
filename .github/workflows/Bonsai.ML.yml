@@ -15,6 +15,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build in place of the development version, such as 0.5.0-rc.2'
+        required: false
+        type: string
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -67,6 +72,14 @@ jobs:
       - name: Configure build
         id: configure-build
         uses: bonsai-rx/configure-build@v2
+
+      # The example environments pin the version of the packages they were made for, so rendering their workflows requires a build of that version
+      - name: Override build version
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        shell: bash
+        run: echo "CiBuildVersion=$VERSION" >> "$GITHUB_ENV"
+        env:
+          VERSION: ${{inputs.version}}
 
       # ----------------------------------------------------------------------- Build
       - name: Restore
@@ -182,11 +195,24 @@ jobs:
           name: Packages
           path: artifacts/packages/
 
+      # Bonsai reads the package sources of the user as well as those of each environment
+      - name: Register built packages as a package source
+        run: dotnet nuget add source (Resolve-Path artifacts/packages).Path --name BuiltPackages
+
       # ----------------------------------------------------------------------- Set up Bonsai environments
-      - name: Set up Bonsai environments
+      # The example environments pin the packages they use, including the version being built, and restore them from the registered source.
+      # The cache is disabled so that packages built by an earlier run of the same version are never restored in place of the ones built by this run.
+      - name: Set up example environments
         uses: bonsai-rx/setup-bonsai@v2
         with:
-          environment-paths: '**/.bonsai/'
+          environment-paths: 'docs/examples/**/.bonsai/'
+          enable-cache: false
+
+      # The environment at the root of the repository does not list the packages of this repository, so they are injected into it
+      - name: Set up documentation environment
+        uses: bonsai-rx/setup-bonsai@v2
+        with:
+          environment-paths: '.bonsai/'
           inject-packages: artifacts/packages/*.nupkg
 
       # ----------------------------------------------------------------------- Render
